@@ -5,3 +5,4 @@ clients/
 dist/
 build/
 changelog.md
+benchmarks.sh
