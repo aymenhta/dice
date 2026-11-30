@@ -569,7 +569,7 @@ func (x *RespReadWriter) WriteError(e error) error {
 
 func (x *RespReadWriter) WriteWrongArgsNumError(cmd string) error {
 	return x.writeWithPrefix(static.RespPrefixedErrorBytes, utils.StrB(
-		fmt.Errorf("wrong number of arguments for '%s' command", cmd).Error(),
+		utils.ErrWrongArgsNum(cmd).Error(),
 	), nil)
 }
 

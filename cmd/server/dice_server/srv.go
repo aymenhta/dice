@@ -1,4 +1,4 @@
-package main
+package dice_server
 
 import (
 	"log"
@@ -12,42 +12,42 @@ import (
 )
 
 type DiceServer struct {
-	address  string
+	Address  string
 	clientID atomic.Uint64
-	store    *store.Store
+	Store    *store.Store
 }
 
-func newDiceServer(address string) *DiceServer {
+func NewDiceServer(address string) *DiceServer {
 	return &DiceServer{
-		address: address,
-		store:   store.NewStore(),
+		Address: address,
+		Store:   store.NewStore(),
 	}
 }
 
 func (srv *DiceServer) ListenAndServe() error {
-	l, err := net.Listen("tcp", srv.address)
+	l, err := net.Listen("tcp", srv.Address)
 	if err != nil {
 		return err
 	}
 	defer l.Close()
 
-	log.Println("Server started listening on:", srv.address)
+	log.Println("Server started listening on:", srv.Address)
 
 	for {
 		conn, err := l.Accept()
 		if err != nil {
 			log.Fatal(err)
 		}
-		go srv.handleClient(conn)
+		go srv.HandleClient(conn)
 	}
 }
 
-func (srv *DiceServer) handleClient(conn net.Conn) {
+func (srv *DiceServer) HandleClient(conn net.Conn) {
 	defer conn.Close()
 
 	manager := commands.NewManager(conn, srv.clientID.Add(1))
 	defer manager.Close()
-	log.Printf("new client has arrived %+v\n", conn.RemoteAddr().String())
+	log.Printf("new client has arrived %q\n", conn.RemoteAddr().String())
 
 	if err := manager.SetOptions(resp.RespReadWriterOpts{
 		MaxMultiBulkLength: dsa.Some(512 * 1024 * 1024),
@@ -66,7 +66,7 @@ func (srv *DiceServer) handleClient(conn net.Conn) {
 			return
 		}
 
-		if err := manager.Dispatch(srv.store, args); err != nil {
+		if err := manager.Dispatch(srv.Store, args); err != nil {
 			manager.CloseWithError(err)
 			log.Printf("closed connection from %s during write: %v\n", conn.RemoteAddr(), err)
 			return

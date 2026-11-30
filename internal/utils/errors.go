@@ -1,6 +1,9 @@
 package utils
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 var (
 	ErrProtoUnbalancedQuotes       = errors.New("Protocol error: unbalanced quotes in request")
@@ -15,4 +18,5 @@ var (
 	ErrNoProtoErr                  = errors.New("unsupported protocol version")
 	ErrNoSuchKey                   = errors.New("no such key")
 	ErrIndexOutOfRange             = errors.New("index out of range")
+	ErrWrongArgsNum                = func(cmd string) error { return fmt.Errorf("wrong number of arguments for '%s' command", cmd) }
 )
