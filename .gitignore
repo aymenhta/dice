@@ -4,5 +4,6 @@ naiveserver/
 clients/
 dist/
 build/
+resp_parser/
 changelog.md
 benchmarks.sh

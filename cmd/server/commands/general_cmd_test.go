@@ -12,7 +12,7 @@ import (
 )
 
 func TestPingCmd__ShouldReturnPong(t *testing.T) {
-	t.Parallel()
+	// t.Parallel()
 	serverConn, clientConn := net.Pipe()
 
 	srv := dice_server.DiceServer{Store: store.NewStore()}
@@ -35,7 +35,7 @@ func TestPingCmd__ShouldReturnPong(t *testing.T) {
 }
 
 func TestPingCmd__ShouldReturnProvidedMessage(t *testing.T) {
-	t.Parallel()
+	// t.Parallel()
 	serverConn, clientConn := net.Pipe()
 
 	srv := dice_server.DiceServer{Store: store.NewStore()}
@@ -58,7 +58,7 @@ func TestPingCmd__ShouldReturnProvidedMessage(t *testing.T) {
 }
 
 func TestPingCmd__ShouldReturnErrWhenProvidedWithTooManyArgs(t *testing.T) {
-	t.Parallel()
+	// t.Parallel()
 	serverConn, clientConn := net.Pipe()
 
 	srv := dice_server.DiceServer{Store: store.NewStore()}
@@ -81,7 +81,7 @@ func TestPingCmd__ShouldReturnErrWhenProvidedWithTooManyArgs(t *testing.T) {
 }
 
 func TestPEchoCmd__ShouldReturnProvidedMessage(t *testing.T) {
-	t.Parallel()
+	// t.Parallel()
 	serverConn, clientConn := net.Pipe()
 
 	srv := dice_server.DiceServer{Store: store.NewStore()}
@@ -121,6 +121,36 @@ func TestEchoCmd__ShouldReturnErrWhenProvidedWithTooManyArgs(t *testing.T) {
 	}
 
 	test_helpers.ExpectErr(t, utils.BStr(resp[:n]), utils.ErrWrongArgsNum("echo"))
+
+	clientConn.Close()
+	serverConn.Close()
+}
+
+func TestPExistsCmd__ShouldReturnCountOfExistingKeys(t *testing.T) {
+	// t.Parallel()
+	serverConn, clientConn := net.Pipe()
+
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+	go srv.HandleClient(serverConn)
+
+	var resp []byte = make([]byte, 1024)
+	reader := bufio.NewReader(clientConn)
+	// send data
+	test_helpers.EncodeCmdTo(t, clientConn, "MSET", "name", "aymen", "color", "red")
+	n, err := reader.Read(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	test_helpers.ExpectSStr(t, utils.BStr(resp[:n]), "OK")
+
+	test_helpers.EncodeCmdTo(t, clientConn, "EXISTS", "name", "nokey", "color")
+	// read response
+	n, err = reader.Read(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	test_helpers.ExpectInt(t, utils.BStr(resp[:n]), 2)
 
 	clientConn.Close()
 	serverConn.Close()

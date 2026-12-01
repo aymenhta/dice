@@ -4,113 +4,248 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
-	"unicode"
-
-	"github.com/aymenhta/dice/internal/utils"
 )
 
 func EncodeCmdTo(t *testing.T, w io.Writer, args ...string) {
 	t.Helper()
+	if w == nil {
+		t.Fatal("writer must not be nil")
+	}
 
 	var buff bytes.Buffer
-	buff.WriteByte('*')
-	fmt.Fprintf(&buff, "%v", len(args))
-	buff.WriteByte('\r')
-	buff.WriteByte('\n')
+	fmt.Fprintf(&buff, "*%d\r\n", len(args))
 	for _, arg := range args {
-		buff.WriteByte('$')
-		fmt.Fprintf(&buff, "%v", len(arg))
-		buff.WriteByte('\r')
-		buff.WriteByte('\n')
-		buff.WriteString(arg)
-		buff.WriteByte('\r')
-		buff.WriteByte('\n')
+		fmt.Fprintf(&buff, "$%d\r\n%s\r\n", len(arg), arg)
 	}
+
 	if _, err := buff.WriteTo(w); err != nil {
-		t.Fatal(err)
+		t.Fatalf("failed to write encoded command: %v", err)
 	}
 }
 
-func ExpectSStr(t *testing.T, x string, want string) {
+func assertRESPPrefixAndCRLF(t *testing.T, got string, prefix byte, kind string) string {
 	t.Helper()
-	if x[0] != '+' {
-		t.Fatalf("expected a simple string reply, but got '%s'", string(x[0]))
+	if len(got) < 3 {
+		t.Fatalf("expected %s reply, got too-short payload %q", kind, got)
 	}
-	pos := 1
-	for i := 1; i < len(x); i++ {
-		if i+1 == len(x)-1 && (x[i] != '\r' || x[i+1] != '\n') {
-			t.Fatal("not a valid simple string.")
-		}
-		if unicode.IsDigit(rune(x[i])) || unicode.IsLetter(rune(x[i])) {
-			pos += 1
-		}
+	if got[0] != prefix {
+		t.Fatalf("expected %s reply (prefix %q), got %q", kind, prefix, got)
 	}
+	if got[len(got)-2] != '\r' || got[len(got)-1] != '\n' {
+		t.Fatalf("invalid %s reply: missing trailing CRLF in %q", kind, got)
+	}
+	return got[1 : len(got)-2]
+}
 
-	if x[1:pos] != want {
-		t.Fatalf("expected %q, but instead got %q", want, x[1:pos])
+func ExpectSStr(t *testing.T, got string, want string) {
+	t.Helper()
+	payload := assertRESPPrefixAndCRLF(t, got, '+', "simple string")
+	if payload != want {
+		t.Fatalf("expected simple string %q, got %q", want, payload)
 	}
 }
 
-func ExpectErr(t *testing.T, x string, want error) {
+func ExpectErr(t *testing.T, got string, want error) {
 	t.Helper()
-	if x[0] != '-' {
-		t.Fatalf("expected an error reply, but got '%s'", string(x[0]))
+	payload := assertRESPPrefixAndCRLF(t, got, '-', "error")
+	if want == nil {
+		t.Fatal("want error must not be nil in ExpectErr")
 	}
-	pos := 1
-	for i := 1; i < len(x); i++ {
-		if i+1 == len(x)-1 && (x[i] != '\r' || x[i+1] != '\n') {
-			t.Fatal("not a valid error reply.")
-		}
-
-		if i+1 < len(x) && x[i] != '\r' && x[i+1] != '\n' {
-			pos += 1
-		}
+	if !strings.Contains(payload, want.Error()) {
+		t.Fatalf("expected error containing %q, got %q", want.Error(), payload)
 	}
+}
 
-	if !strings.Contains(x[1:pos], want.Error()) {
-		t.Fatalf("expected %q, but instead got %q", want, x[1:pos])
+func ExpectInt(t *testing.T, got string, want int64) {
+	t.Helper()
+	payload := assertRESPPrefixAndCRLF(t, got, ':', "integer")
+
+	n, err := strconv.ParseInt(payload, 10, 64)
+	if err != nil {
+		t.Fatalf("failed to parse integer reply %q: %v", payload, err)
+	}
+	if n != want {
+		t.Fatalf("expected integer %d, got %d", want, n)
 	}
 }
 
 func ExpectBulkStr(t *testing.T, x string, want string) {
 	t.Helper()
-
-	if x[0] != '$' {
-		t.Fatalf("expected a bulk string reply, but got '%s'", string(x[0]))
+	if len(x) < 4 || x[0] != '$' {
+		t.Fatalf("expected bulk string reply, got %q", x)
 	}
 
-	var pos int64 = 1
-	for i := 1; i < len(x); i++ {
-		if unicode.IsDigit(rune(x[i])) {
-			pos++
-		}
+	crlfIdx := strings.Index(x[1:], "\r\n")
+	if crlfIdx < 0 {
+		t.Fatalf("invalid bulk string: missing length CRLF in %q", x)
 	}
 
-	if x[pos] != '\r' || x[pos+1] != '\n' {
-		t.Fatalf("invalid bulk string %q, %q", x[pos], x[pos+1])
-	}
-
-	length, err := utils.ParseInt64(utils.StrB(x[1:pos]))
+	lenStr := x[1 : 1+crlfIdx]
+	length, err := strconv.ParseInt(lenStr, 10, 64)
 	if err != nil {
-		t.Fatalf("invalid bulk string, couldn't read length, cause: %q", err)
+		t.Fatalf("invalid bulk string length %q: %v", lenStr, err)
+	}
+	if length < 0 {
+		t.Fatalf("expected non-negative bulk string length, got %d", length)
 	}
 
-	pos += 2
-
-	data := x[pos : pos+length]
-
-	pos += length
-	if x[pos] != '\r' || x[pos+1] != '\n' {
-		t.Fatalf("invalid bulk string %q, %q", x[pos], x[pos+1])
+	dataStart := 1 + crlfIdx + 2
+	dataEnd := dataStart + int(length)
+	if dataEnd+2 > len(x) {
+		t.Fatalf("invalid bulk string: truncated payload for length %d in %q", length, x)
+	}
+	if x[dataEnd] != '\r' || x[dataEnd+1] != '\n' {
+		t.Fatalf("invalid bulk string: missing trailing CRLF after data in %q", x)
 	}
 
-	if len(data) != int(length) {
-		t.Fatalf("invalid bulk string, couldn't data")
+	got := x[dataStart:dataEnd]
+	if got != want {
+		t.Fatalf("expected bulk string %q, got %q", want, got)
+	}
+}
+
+func ExpectNullBulkStr(t *testing.T, got string) {
+	t.Helper()
+	if got != "$-1\r\n" {
+		t.Fatalf("expected null bulk string %q, got %q", "$-1\r\n", got)
+	}
+}
+
+func ExpectNullArray(t *testing.T, got string) {
+	t.Helper()
+	if got != "*-1\r\n" {
+		t.Fatalf("expected null array %q, got %q", "*-1\r\n", got)
+	}
+}
+
+// ExpectArray validates a RESP array header (*<count>\r\n), splits out <count>
+// framed RESP elements, and invokes assertElem on each element in order.
+//
+// Example:
+//
+//	func TestRESPArrayAndNullBulk(t *testing.T) {
+//			raw := "*3\r\n$3\r\nfoo\r\n$-1\r\n:42\r\n"
+//			ExpectArray(t, raw, 3, func(t *testing.T, idx int, elem string) {
+//				switch idx {
+//				case 0:
+//					ExpectBulkStr(t, elem, "foo")
+//				case 1:
+//					ExpectNullBulkStr(t, elem)
+//				case 2:
+//					ExpectInt(t, elem, 42)
+//				}
+//			})
+//		}
+func ExpectArray(t *testing.T, got string, wantCount int, assertElem func(t *testing.T, idx int, elem string)) {
+	t.Helper()
+	if len(got) < 4 || got[0] != '*' {
+		t.Fatalf("expected array reply, got %q", got)
 	}
 
-	if data != want {
-		t.Fatalf("expected %q, but instead got %q", want, data)
+	crlfIdx := strings.Index(got[1:], "\r\n")
+	if crlfIdx < 0 {
+		t.Fatalf("invalid array header: missing CRLF in %q", got)
+	}
+
+	countStr := got[1 : 1+crlfIdx]
+	count, err := strconv.Atoi(countStr)
+	if err != nil {
+		t.Fatalf("invalid array element count %q: %v", countStr, err)
+	}
+	if count < 0 {
+		t.Fatalf("expected non-negative array count, got %d; use ExpectNullArray for *-1\\r\\n", count)
+	}
+	if count != wantCount {
+		t.Fatalf("expected array length %d, got %d in %q", wantCount, count, got)
+	}
+
+	offset := 1 + crlfIdx + 2
+	for i := 0; i < count; i++ {
+		elem, nextOffset, err := consumeRESPElement(got, offset)
+		if err != nil {
+			t.Fatalf("invalid array element %d in %q: %v", i, got, err)
+		}
+		if assertElem != nil {
+			assertElem(t, i, elem)
+		}
+		offset = nextOffset
+	}
+
+	if offset != len(got) {
+		t.Fatalf("unexpected trailing bytes after %d array elements: %q", count, got[offset:])
+	}
+}
+
+func consumeRESPElement(buf string, start int) (string, int, error) {
+	if start >= len(buf) {
+		return "", start, fmt.Errorf("unexpected end of buffer at offset %d", start)
+	}
+
+	switch buf[start] {
+	case '+', '-', ':':
+		relCRLF := strings.Index(buf[start+1:], "\r\n")
+		if relCRLF < 0 {
+			return "", start, fmt.Errorf("missing CRLF for simple/error/integer element at offset %d", start)
+		}
+		end := start + 1 + relCRLF + 2
+		return buf[start:end], end, nil
+
+	case '$':
+		relCRLF := strings.Index(buf[start+1:], "\r\n")
+		if relCRLF < 0 {
+			return "", start, fmt.Errorf("missing bulk string length CRLF at offset %d", start)
+		}
+		lenStr := buf[start+1 : start+1+relCRLF]
+		length, err := strconv.Atoi(lenStr)
+		if err != nil {
+			return "", start, fmt.Errorf("invalid bulk string length %q: %w", lenStr, err)
+		}
+		headerEnd := start + 1 + relCRLF + 2
+		if length == -1 {
+			return buf[start:headerEnd], headerEnd, nil
+		}
+		if length < 0 {
+			return "", start, fmt.Errorf("invalid negative bulk string length %d", length)
+		}
+		dataEnd := headerEnd + length
+		if dataEnd+2 > len(buf) {
+			return "", start, fmt.Errorf("truncated bulk string data at offset %d", start)
+		}
+		if buf[dataEnd] != '\r' || buf[dataEnd+1] != '\n' {
+			return "", start, fmt.Errorf("missing trailing CRLF after bulk string data at offset %d", start)
+		}
+		return buf[start : dataEnd+2], dataEnd + 2, nil
+
+	case '*':
+		relCRLF := strings.Index(buf[start+1:], "\r\n")
+		if relCRLF < 0 {
+			return "", start, fmt.Errorf("missing array length CRLF at offset %d", start)
+		}
+		countStr := buf[start+1 : start+1+relCRLF]
+		count, err := strconv.Atoi(countStr)
+		if err != nil {
+			return "", start, fmt.Errorf("invalid nested array count %q: %w", countStr, err)
+		}
+		cur := start + 1 + relCRLF + 2
+		if count == -1 {
+			return buf[start:cur], cur, nil
+		}
+		if count < 0 {
+			return "", start, fmt.Errorf("invalid negative array count %d", count)
+		}
+		for i := 0; i < count; i++ {
+			_, nextCur, err := consumeRESPElement(buf, cur)
+			if err != nil {
+				return "", start, err
+			}
+			cur = nextCur
+		}
+		return buf[start:cur], cur, nil
+
+	default:
+		return "", start, fmt.Errorf("unknown RESP type prefix %q at offset %d", buf[start], start)
 	}
 }
