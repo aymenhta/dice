@@ -72,6 +72,19 @@ func ExpectInt(t *testing.T, got string, want int64) {
 	}
 }
 
+func ExpectIntSatisfiesPredicate(t *testing.T, got string, pred func(x int64) bool) {
+	t.Helper()
+	payload := assertRESPPrefixAndCRLF(t, got, ':', "integer")
+
+	n, err := strconv.ParseInt(payload, 10, 64)
+	if err != nil {
+		t.Fatalf("failed to parse integer reply %q: %v", payload, err)
+	}
+	if !pred(n) {
+		t.Fatalf("expected integer %d, but got something else instead", n)
+	}
+}
+
 func ExpectBulkStr(t *testing.T, x string, want string) {
 	t.Helper()
 	if len(x) < 4 || x[0] != '$' {
