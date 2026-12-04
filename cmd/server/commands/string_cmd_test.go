@@ -4,6 +4,7 @@ import (
 	"net"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/aymenhta/dice/cmd/server/dice_server"
 	"github.com/aymenhta/dice/internal/store"
@@ -16,159 +17,169 @@ import (
 // -------------------------------------------------
 
 func TestSetThenGetRoundTrip(t *testing.T) {
-	t.Parallel()
-	sc, cc := net.Pipe()
-	defer cc.Close()
-	var buff []byte = make([]byte, 1024)
-
+	done := make(chan struct{})
 	srv := dice_server.DiceServer{Store: store.NewStore()}
-	go srv.HandleClient(sc)
 
-	// SET command
-	th.EncodeCmdTo(t, cc, "SET", "FOO", "BAR")
-	n, err := cc.Read(buff)
-	if err != nil {
-		t.Fatal(err)
-	}
-	th.ExpectSStr(t, utils.BStr(buff[:n]), "OK")
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
 
-	// GET command
-	th.EncodeCmdTo(t, cc, "GET", "FOO")
-	n, err = cc.Read(buff)
-	if err != nil {
-		t.Fatal(err)
-	}
-	th.ExpectBulkStr(t, utils.BStr(buff[:n]), "BAR")
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := th.NewTestClient(cc)
+	tc.ExpectOKStr(t, tc.Do(t, "SET", "FOO", "BAR"))
+	tc.ExpectBulkStr(t, tc.Do(t, "GET", "FOO"), "BAR")
 }
 
 func TestGetMissingKey__ReturnsNil(t *testing.T) {
-	t.Parallel()
-	sc, cc := net.Pipe()
-	defer cc.Close()
-	var buff []byte = make([]byte, 1024)
-
+	done := make(chan struct{})
 	srv := dice_server.DiceServer{Store: store.NewStore()}
-	go srv.HandleClient(sc)
 
-	th.EncodeCmdTo(t, cc, "GET", "NOFOO")
-	n, err := cc.Read(buff)
-	if err != nil {
-		t.Fatal(err)
-	}
-	th.ExpectNullBulkStr(t, utils.BStr(buff[:n]))
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := th.NewTestClient(cc)
+	tc.ExpectNullBulkStr(t, tc.Do(t, "GET", "NOFOO"))
 }
 
 func TestSetOverwritesExistingValue(t *testing.T) {
-	t.Parallel()
-	sc, cc := net.Pipe()
-	defer cc.Close()
-	var buff []byte = make([]byte, 1024)
-
+	done := make(chan struct{})
 	srv := dice_server.DiceServer{Store: store.NewStore()}
-	go srv.HandleClient(sc)
 
-	// SET command
-	th.EncodeCmdTo(t, cc, "SET", "FOO", "BAR")
-	n, err := cc.Read(buff)
-	if err != nil {
-		t.Fatal(err)
-	}
-	th.ExpectSStr(t, utils.BStr(buff[:n]), "OK")
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
 
-	th.EncodeCmdTo(t, cc, "SET", "FOO", "BAZ")
-	n, err = cc.Read(buff)
-	if err != nil {
-		t.Fatal(err)
-	}
-	th.ExpectSStr(t, utils.BStr(buff[:n]), "OK")
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
 
-	// GET command
-	th.EncodeCmdTo(t, cc, "GET", "FOO")
-	n, err = cc.Read(buff)
-	if err != nil {
-		t.Fatal(err)
-	}
-	th.ExpectBulkStr(t, utils.BStr(buff[:n]), "BAZ")
+	tc := th.NewTestClient(cc)
+	tc.ExpectOKStr(t, tc.Do(t, "SET", "FOO", "BAR"))
+	tc.ExpectOKStr(t, tc.Do(t, "SET", "FOO", "BAZ"))
+	tc.ExpectBulkStr(t, tc.Do(t, "GET", "FOO"), "BAZ")
 }
 
 func TestSetWithEX__SetsTTL(t *testing.T) {
-	t.Parallel()
-	sc, cc := net.Pipe()
-	defer cc.Close()
-	var buff []byte = make([]byte, 1024)
-
+	done := make(chan struct{})
 	srv := dice_server.DiceServer{Store: store.NewStore()}
-	go srv.HandleClient(sc)
 
-	th.EncodeCmdTo(t, cc, "SET", "k", "v", "EX", "100")
-	n, err := cc.Read(buff)
-	if err != nil {
-		t.Fatal(err)
-	}
-	th.ExpectSStr(t, utils.BStr(buff[:n]), "OK")
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
 
-	// check ttl
-	th.EncodeCmdTo(t, cc, "TTL", "k")
-	n, err = cc.Read(buff)
-	if err != nil {
-		t.Fatal(err)
-	}
-	th.ExpectIntSatisfiesPredicate(t, utils.BStr(buff[:n]), func(x int64) bool { return x > 0 && x <= 100 })
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := th.NewTestClient(cc)
+	tc.ExpectOKStr(t, tc.Do(t, "SET", "k", "v", "EX", "100"))
+	tc.ExpectIntSatisfiesPredicate(t, tc.Do(t, "TTL", "k"), func(x int64) bool { return x > 0 && x <= 100 })
 }
 
 func TestSetWithPX__SetsTTL(t *testing.T) {
-	t.Parallel()
-	sc, cc := net.Pipe()
-	defer cc.Close()
-	var buff []byte = make([]byte, 1024)
-
+	done := make(chan struct{})
 	srv := dice_server.DiceServer{Store: store.NewStore()}
-	go srv.HandleClient(sc)
 
-	th.EncodeCmdTo(t, cc, "SET", "k", "v", "PX", "100000")
-	n, err := cc.Read(buff)
-	if err != nil {
-		t.Fatal(err)
-	}
-	th.ExpectSStr(t, utils.BStr(buff[:n]), "OK")
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
 
-	// check ttl
-	th.EncodeCmdTo(t, cc, "TTL", "k")
-	n, err = cc.Read(buff)
-	if err != nil {
-		t.Fatal(err)
-	}
-	th.ExpectIntSatisfiesPredicate(t, utils.BStr(buff[:n]), func(x int64) bool { return x > 0 && x <= 100 })
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := th.NewTestClient(cc)
+	tc.ExpectOKStr(t, tc.Do(t, "SET", "k", "v", "PX", "100000"))
+	tc.ExpectIntSatisfiesPredicate(t, tc.Do(t, "TTL", "k"), func(x int64) bool { return x > 0 && x <= 100 })
 }
 
 func TestSetWithMissingArgs__ReturnsAnError(t *testing.T) {
-	t.Parallel()
-	sc, cc := net.Pipe()
-	defer cc.Close()
-	var buff []byte = make([]byte, 1024)
-
+	done := make(chan struct{})
 	srv := dice_server.DiceServer{Store: store.NewStore()}
-	go srv.HandleClient(sc)
 
-	th.EncodeCmdTo(t, cc, "SET", "onlyonearg")
-	n, err := cc.Read(buff)
-	if err != nil {
-		t.Fatal(err)
-	}
-	th.ExpectErr(t, utils.BStr(buff[:n]), utils.ErrWrongArgsNum("set"))
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := th.NewTestClient(cc)
+	tc.ExpectErr(t, tc.Do(t, "SET", "onlyonearg"), utils.ErrWrongArgsNum("set"))
 }
 
 func TestSetWithInvalidOptions__ReturnsAnError(t *testing.T) {
-	t.Parallel()
-	sc, cc := net.Pipe()
-	defer cc.Close()
-	var buff []byte = make([]byte, 1024)
-
+	done := make(chan struct{})
 	srv := dice_server.DiceServer{Store: store.NewStore()}
-	go srv.HandleClient(sc)
 
-	got := th.SendCmdWithReply(t, cc, buff, "SET", "k", "v", "BOGUS")
-	th.ExpectErr(t, got, utils.ErrSyntaxError)
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := th.NewTestClient(cc)
+	tc.ExpectErr(t, tc.Do(t, "SET", "k", "v", "BOGUS"), utils.ErrSyntaxError)
 }
 
 // -------------------------------------------------
@@ -176,80 +187,122 @@ func TestSetWithInvalidOptions__ReturnsAnError(t *testing.T) {
 // -------------------------------------------------
 
 func TestIncrCmdWithMissingKey__StartsAtOne(t *testing.T) {
-	t.Parallel()
-	sc, cc := net.Pipe()
-	defer cc.Close()
-	var buff []byte = make([]byte, 1024)
-
+	done := make(chan struct{})
 	srv := dice_server.DiceServer{Store: store.NewStore()}
-	go srv.HandleClient(sc)
 
-	got := th.SendCmdWithReply(t, cc, buff, "INCR", "counter")
-	th.ExpectInt(t, got, 1)
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := th.NewTestClient(cc)
+	tc.ExpectInt(t, tc.Do(t, "INCR", "counter"), 1)
 }
 
 func TestDecrCmdWithMissingKey__StartsAtMinusOne(t *testing.T) {
-	t.Parallel()
-	sc, cc := net.Pipe()
-	defer cc.Close()
-	var buff []byte = make([]byte, 1024)
-
+	done := make(chan struct{})
 	srv := dice_server.DiceServer{Store: store.NewStore()}
-	go srv.HandleClient(sc)
 
-	got := th.SendCmdWithReply(t, cc, buff, "DECR", "counter")
-	th.ExpectInt(t, got, -1)
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := th.NewTestClient(cc)
+	tc.ExpectInt(t, tc.Do(t, "DECR", "counter"), -1)
 }
 
 func TestIncrCmdIncrementsExistingInteger(t *testing.T) {
-	t.Parallel()
-	sc, cc := net.Pipe()
-	defer cc.Close()
-	var buff []byte = make([]byte, 1024)
-
+	done := make(chan struct{})
 	srv := dice_server.DiceServer{Store: store.NewStore()}
-	go srv.HandleClient(sc)
 
-	got := th.SendCmdWithReply(t, cc, buff, "SET", "counter", "5")
-	th.ExpectOKStr(t, got)
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
 
-	got = th.SendCmdWithReply(t, cc, buff, "INCR", "counter")
-	th.ExpectInt(t, got, 6)
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := th.NewTestClient(cc)
+	tc.ExpectOKStr(t, tc.Do(t, "SET", "counter", "5"))
+	tc.ExpectInt(t, tc.Do(t, "INCR", "counter"), 6)
 }
 
 func TestDecrCmdDecrementsExistingInteger(t *testing.T) {
-	t.Parallel()
-	sc, cc := net.Pipe()
-	defer cc.Close()
-	var buff []byte = make([]byte, 1024)
-
+	done := make(chan struct{})
 	srv := dice_server.DiceServer{Store: store.NewStore()}
-	go srv.HandleClient(sc)
 
-	got := th.SendCmdWithReply(t, cc, buff, "SET", "counter", "5")
-	th.ExpectOKStr(t, got)
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
 
-	got = th.SendCmdWithReply(t, cc, buff, "DECR", "counter")
-	th.ExpectInt(t, got, 4)
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := th.NewTestClient(cc)
+	tc.ExpectOKStr(t, tc.Do(t, "SET", "counter", "5"))
+	tc.ExpectInt(t, tc.Do(t, "DECR", "counter"), 4)
 }
 
 func TestIncrDecrCmdsWithNonIntegerValues__ReturnsError(t *testing.T) {
-	t.Parallel()
-	sc, cc := net.Pipe()
-	defer cc.Close()
-	var buff []byte = make([]byte, 1024)
-
+	done := make(chan struct{})
 	srv := dice_server.DiceServer{Store: store.NewStore()}
-	go srv.HandleClient(sc)
 
-	got := th.SendCmdWithReply(t, cc, buff, "SET", "k", "abcd")
-	th.ExpectOKStr(t, got)
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
 
-	got = th.SendCmdWithReply(t, cc, buff, "INCR", "k")
-	th.ExpectErrOneOf(t, got, strconv.ErrSyntax, strconv.ErrRange)
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
 
-	got = th.SendCmdWithReply(t, cc, buff, "DECR", "k")
-	th.ExpectErrOneOf(t, got, strconv.ErrSyntax, strconv.ErrRange)
+	tc := th.NewTestClient(cc)
+	tc.ExpectOKStr(t, tc.Do(t, "SET", "k", "abcd"))
+	tc.ExpectErrOneOf(t, tc.Do(t, "INCR", "k"), strconv.ErrSyntax, strconv.ErrRange)
+	tc.ExpectErrOneOf(t, tc.Do(t, "DECR", "k"), strconv.ErrSyntax, strconv.ErrRange)
 }
 
 // -------------------------------------------------
@@ -257,65 +310,97 @@ func TestIncrDecrCmdsWithNonIntegerValues__ReturnsError(t *testing.T) {
 // -------------------------------------------------
 
 func TestAppendCmdToMissingKey__CreatesIt(t *testing.T) {
-	t.Parallel()
-	sc, cc := net.Pipe()
-	defer cc.Close()
-	var buff []byte = make([]byte, 1024)
-
+	done := make(chan struct{})
 	srv := dice_server.DiceServer{Store: store.NewStore()}
-	go srv.HandleClient(sc)
 
-	got := th.SendCmdWithReply(t, cc, buff, "APPEND", "k", "hello")
-	th.ExpectInt(t, got, 5)
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
 
-	got = th.SendCmdWithReply(t, cc, buff, "GET", "k")
-	th.ExpectBulkStr(t, got, "hello")
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := th.NewTestClient(cc)
+	tc.ExpectInt(t, tc.Do(t, "APPEND", "k", "hello"), 5)
+	tc.ExpectBulkStr(t, tc.Do(t, "GET", "k"), "hello")
 }
 
 func TestAppendCmdToExistingKey__ExpandItsValue(t *testing.T) {
-	t.Parallel()
-	sc, cc := net.Pipe()
-	defer cc.Close()
-	var buff []byte = make([]byte, 1024)
-
+	done := make(chan struct{})
 	srv := dice_server.DiceServer{Store: store.NewStore()}
-	go srv.HandleClient(sc)
 
-	got := th.SendCmdWithReply(t, cc, buff, "SET", "k", "hello")
-	th.ExpectOKStr(t, got)
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
 
-	got = th.SendCmdWithReply(t, cc, buff, "APPEND", "k", " world")
-	th.ExpectInt(t, got, 11)
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
 
-	got = th.SendCmdWithReply(t, cc, buff, "GET", "k")
-	th.ExpectBulkStr(t, got, "hello world")
+	tc := th.NewTestClient(cc)
+	tc.ExpectOKStr(t, tc.Do(t, "SET", "k", "hello"))
+	tc.ExpectInt(t, tc.Do(t, "APPEND", "k", " world"), 11)
+	tc.ExpectBulkStr(t, tc.Do(t, "GET", "k"), "hello world")
 }
 
 func TestStrlenCmdToExistingKey__ReturnsItsValueLength(t *testing.T) {
-	t.Parallel()
-	sc, cc := net.Pipe()
-	defer cc.Close()
-	var buff []byte = make([]byte, 1024)
-
+	done := make(chan struct{})
 	srv := dice_server.DiceServer{Store: store.NewStore()}
-	go srv.HandleClient(sc)
 
-	got := th.SendCmdWithReply(t, cc, buff, "SET", "k", "hello")
-	th.ExpectOKStr(t, got)
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
 
-	got = th.SendCmdWithReply(t, cc, buff, "STRLEN", "k")
-	th.ExpectInt(t, got, 5)
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := th.NewTestClient(cc)
+	tc.ExpectOKStr(t, tc.Do(t, "SET", "k", "hello"))
+	tc.ExpectInt(t, tc.Do(t, "STRLEN", "k"), 5)
 }
 
 func TestStrlenCmdToMissingKey__ReturnsZero(t *testing.T) {
-	t.Parallel()
-	sc, cc := net.Pipe()
-	defer cc.Close()
-	var buff []byte = make([]byte, 1024)
-
+	done := make(chan struct{})
 	srv := dice_server.DiceServer{Store: store.NewStore()}
-	go srv.HandleClient(sc)
 
-	got := th.SendCmdWithReply(t, cc, buff, "STRLEN", "nokey")
-	th.ExpectInt(t, got, 0)
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := th.NewTestClient(cc)
+	tc.ExpectInt(t, tc.Do(t, "STRLEN", "nokey"), 0)
 }
