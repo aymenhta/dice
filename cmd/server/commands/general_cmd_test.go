@@ -289,3 +289,43 @@ func TestExpireOnMissingKey__ReturnsZero(t *testing.T) {
 	}
 	th.ExpectInt(t, utils.BStr(buff[:n]), 0)
 }
+
+// ----------------------------------------
+// TYPE
+// ----------------------------------------
+
+func TestTypeCommand(t *testing.T) {
+	t.Parallel()
+	buff := make([]byte, 1024)
+
+	sc, cc := net.Pipe()
+	defer cc.Close()
+
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+	go srv.HandleClient(sc)
+
+	// SETUP
+	got := th.SendCmdWithReply(t, cc, buff, "SET", "key", "value")
+	th.ExpectOKStr(t, got)
+
+	got = th.SendCmdWithReply(t, cc, buff, "HSET", "myhash", "key", "value", "key2", "value2")
+	th.ExpectInt(t, got, 2)
+
+	got = th.SendCmdWithReply(t, cc, buff, "LPUSH", "mylist", "one", "two", "three")
+	th.ExpectInt(t, got, 3)
+
+	got = th.SendCmdWithReply(t, cc, buff, "SADD", "nums", "1", "2", "3")
+	th.ExpectInt(t, got, 3)
+
+	//
+	got = th.SendCmdWithReply(t, cc, buff, "TYPE", "key")
+	th.ExpectSStr(t, got, "string")
+	got = th.SendCmdWithReply(t, cc, buff, "TYPE", "myhash")
+	th.ExpectSStr(t, got, "hash")
+	got = th.SendCmdWithReply(t, cc, buff, "TYPE", "nums")
+	th.ExpectSStr(t, got, "set")
+	got = th.SendCmdWithReply(t, cc, buff, "TYPE", "mylist")
+	th.ExpectSStr(t, got, "list")
+	got = th.SendCmdWithReply(t, cc, buff, "TYPE", "nokey")
+	th.ExpectSStr(t, got, "none")
+}

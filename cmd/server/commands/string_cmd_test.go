@@ -251,3 +251,71 @@ func TestIncrDecrCmdsWithNonIntegerValues__ReturnsError(t *testing.T) {
 	got = th.SendCmdWithReply(t, cc, buff, "DECR", "k")
 	th.ExpectErrOneOf(t, got, strconv.ErrSyntax, strconv.ErrRange)
 }
+
+// -------------------------------------------------
+// APPEND / STRLEN / TYPE
+// -------------------------------------------------
+
+func TestAppendCmdToMissingKey__CreatesIt(t *testing.T) {
+	t.Parallel()
+	sc, cc := net.Pipe()
+	defer cc.Close()
+	var buff []byte = make([]byte, 1024)
+
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+	go srv.HandleClient(sc)
+
+	got := th.SendCmdWithReply(t, cc, buff, "APPEND", "k", "hello")
+	th.ExpectInt(t, got, 5)
+
+	got = th.SendCmdWithReply(t, cc, buff, "GET", "k")
+	th.ExpectBulkStr(t, got, "hello")
+}
+
+func TestAppendCmdToExistingKey__ExpandItsValue(t *testing.T) {
+	t.Parallel()
+	sc, cc := net.Pipe()
+	defer cc.Close()
+	var buff []byte = make([]byte, 1024)
+
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+	go srv.HandleClient(sc)
+
+	got := th.SendCmdWithReply(t, cc, buff, "SET", "k", "hello")
+	th.ExpectOKStr(t, got)
+
+	got = th.SendCmdWithReply(t, cc, buff, "APPEND", "k", " world")
+	th.ExpectInt(t, got, 11)
+
+	got = th.SendCmdWithReply(t, cc, buff, "GET", "k")
+	th.ExpectBulkStr(t, got, "hello world")
+}
+
+func TestStrlenCmdToExistingKey__ReturnsItsValueLength(t *testing.T) {
+	t.Parallel()
+	sc, cc := net.Pipe()
+	defer cc.Close()
+	var buff []byte = make([]byte, 1024)
+
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+	go srv.HandleClient(sc)
+
+	got := th.SendCmdWithReply(t, cc, buff, "SET", "k", "hello")
+	th.ExpectOKStr(t, got)
+
+	got = th.SendCmdWithReply(t, cc, buff, "STRLEN", "k")
+	th.ExpectInt(t, got, 5)
+}
+
+func TestStrlenCmdToMissingKey__ReturnsZero(t *testing.T) {
+	t.Parallel()
+	sc, cc := net.Pipe()
+	defer cc.Close()
+	var buff []byte = make([]byte, 1024)
+
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+	go srv.HandleClient(sc)
+
+	got := th.SendCmdWithReply(t, cc, buff, "STRLEN", "nokey")
+	th.ExpectInt(t, got, 0)
+}
