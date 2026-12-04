@@ -1,6 +1,7 @@
 package commands_test
 
 import (
+	"errors"
 	"net"
 	"testing"
 
@@ -328,4 +329,119 @@ func TestTypeCommand(t *testing.T) {
 	th.ExpectSStr(t, got, "list")
 	got = th.SendCmdWithReply(t, cc, buff, "TYPE", "nokey")
 	th.ExpectSStr(t, got, "none")
+}
+
+// ----------------------------------------------------
+// SELECT / FLUSHDB / FLUSHALL / DBSIZE (multi-db isolation)
+// ----------------------------------------------------
+
+func TestSelectCmd__ShouldIsolatesKeysBetweenDbs(t *testing.T) {
+	t.Parallel()
+	buff := make([]byte, 1024)
+
+	sc, cc := net.Pipe()
+	defer cc.Close()
+
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+	go srv.HandleClient(sc)
+
+	got := th.SendCmdWithReply(t, cc, buff, "SELECT", "0")
+	th.ExpectOKStr(t, got)
+
+	got = th.SendCmdWithReply(t, cc, buff, "SET", "foo", "db0")
+	th.ExpectOKStr(t, got)
+
+	got = th.SendCmdWithReply(t, cc, buff, "SELECT", "1")
+	th.ExpectOKStr(t, got)
+	got = th.SendCmdWithReply(t, cc, buff, "GET", "foo")
+	th.ExpectNullBulkStr(t, got)
+	got = th.SendCmdWithReply(t, cc, buff, "SET", "foo", "db1")
+	th.ExpectOKStr(t, got)
+	got = th.SendCmdWithReply(t, cc, buff, "GET", "foo")
+	th.ExpectBulkStr(t, got, "db1")
+
+	got = th.SendCmdWithReply(t, cc, buff, "SELECT", "0")
+	th.ExpectOKStr(t, got)
+	got = th.SendCmdWithReply(t, cc, buff, "GET", "foo")
+	th.ExpectBulkStr(t, got, "db0")
+}
+
+func TestSelectCmdWithOutOfRange__ShouldErrors(t *testing.T) {
+	t.Parallel()
+	buff := make([]byte, 1024)
+
+	sc, cc := net.Pipe()
+	defer cc.Close()
+
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+	go srv.HandleClient(sc)
+
+	got := th.SendCmdWithReply(t, cc, buff, "SELECT", "16")
+	th.ExpectErr(t, got, errors.New("DB index is out of range"))
+}
+
+func TestFlushDbCmd__ShouldClearCurrentDbOnly(t *testing.T) {
+	t.Parallel()
+	buff := make([]byte, 1024)
+
+	sc, cc := net.Pipe()
+	defer cc.Close()
+
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+	go srv.HandleClient(sc)
+
+	th.ExpectOKStr(t, th.SendCmdWithReply(t, cc, buff, "SELECT", "0"))
+	th.ExpectOKStr(t, th.SendCmdWithReply(t, cc, buff, "SET", "a", "1"))
+	th.ExpectOKStr(t, th.SendCmdWithReply(t, cc, buff, "SELECT", "1"))
+	th.ExpectOKStr(t, th.SendCmdWithReply(t, cc, buff, "SET", "b", "2"))
+
+	// db 1 is selected, so it should be the one to be cleared
+	th.ExpectOKStr(t, th.SendCmdWithReply(t, cc, buff, "FLUSHDB"))
+
+	th.ExpectNullBulkStr(t, th.SendCmdWithReply(t, cc, buff, "GET", "b"))
+	th.ExpectOKStr(t, th.SendCmdWithReply(t, cc, buff, "SELECT", "0"))
+	th.ExpectBulkStr(t, th.SendCmdWithReply(t, cc, buff, "GET", "a"), "1") // untouched
+}
+
+func TestFlushALLCmd__ShouldClearEveryDb(t *testing.T) {
+	t.Parallel()
+	buff := make([]byte, 1024)
+
+	sc, cc := net.Pipe()
+	defer cc.Close()
+
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+	go srv.HandleClient(sc)
+
+	th.ExpectOKStr(t, th.SendCmdWithReply(t, cc, buff, "SELECT", "0"))
+	th.ExpectOKStr(t, th.SendCmdWithReply(t, cc, buff, "SET", "a", "1"))
+	th.ExpectOKStr(t, th.SendCmdWithReply(t, cc, buff, "SELECT", "1"))
+	th.ExpectOKStr(t, th.SendCmdWithReply(t, cc, buff, "SET", "b", "2"))
+
+	// db 1 is selected, so it should be the one to be cleared
+	th.ExpectOKStr(t, th.SendCmdWithReply(t, cc, buff, "FLUSHALL"))
+
+	th.ExpectNullBulkStr(t, th.SendCmdWithReply(t, cc, buff, "GET", "b"))
+	th.ExpectOKStr(t, th.SendCmdWithReply(t, cc, buff, "SELECT", "0"))
+	th.ExpectNullBulkStr(t, th.SendCmdWithReply(t, cc, buff, "GET", "a"))
+}
+
+func TestDBSizeCmd__ShouldCountOnlyCurrentDB(t *testing.T) {
+	t.Parallel()
+	buff := make([]byte, 1024)
+
+	sc, cc := net.Pipe()
+	defer cc.Close()
+
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+	go srv.HandleClient(sc)
+
+	th.ExpectOKStr(t, th.SendCmdWithReply(t, cc, buff, "SELECT", "0"))
+	th.ExpectOKStr(t, th.SendCmdWithReply(t, cc, buff, "MSET", "a", "1", "b", "2"))
+	th.ExpectOKStr(t, th.SendCmdWithReply(t, cc, buff, "SELECT", "1"))
+	th.ExpectOKStr(t, th.SendCmdWithReply(t, cc, buff, "SET", "c", "3"))
+
+	th.ExpectInt(t, th.SendCmdWithReply(t, cc, buff, "DBSIZE"), 1)
+	th.ExpectOKStr(t, th.SendCmdWithReply(t, cc, buff, "SELECT", "0"))
+	th.ExpectInt(t, th.SendCmdWithReply(t, cc, buff, "DBSIZE"), 2)
 }
