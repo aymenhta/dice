@@ -28,6 +28,30 @@ func EncodeCmdTo(t *testing.T, w io.Writer, args ...string) {
 	}
 }
 
+func SendCmdWithReply(t *testing.T, rw io.ReadWriter, out []byte, args ...string) string {
+	t.Helper()
+	if rw == nil {
+		t.Fatal("writer must not be nil")
+	}
+
+	var buff bytes.Buffer
+	fmt.Fprintf(&buff, "*%d\r\n", len(args))
+	for _, arg := range args {
+		fmt.Fprintf(&buff, "$%d\r\n%s\r\n", len(arg), arg)
+	}
+
+	if _, err := buff.WriteTo(rw); err != nil {
+		t.Fatalf("failed to write encoded command: %v", err)
+	}
+
+	n, err := rw.Read(out)
+	if err != nil {
+		t.Fatalf("failed to read the response: %v", err)
+	}
+
+	return utils.BStr(out[:n])
+}
+
 func assertRESPPrefixAndCRLF(t *testing.T, got string, prefix byte, kind string) string {
 	t.Helper()
 	if len(got) < 3 {
@@ -58,6 +82,14 @@ func ExpectOK(t *testing.T, got []byte) {
 	}
 }
 
+func ExpectOKStr(t *testing.T, got string) {
+	t.Helper()
+	payload := assertRESPPrefixAndCRLF(t, got, '+', "simple string")
+	if payload != "OK" {
+		t.Fatalf("expected simple string %q, got %q", "OK", payload)
+	}
+}
+
 func ExpectErr(t *testing.T, got string, want error) {
 	t.Helper()
 	payload := assertRESPPrefixAndCRLF(t, got, '-', "error")
@@ -67,6 +99,22 @@ func ExpectErr(t *testing.T, got string, want error) {
 	if !strings.Contains(payload, want.Error()) {
 		t.Fatalf("expected error containing %q, got %q", want.Error(), payload)
 	}
+}
+
+func ExpectErrOneOf(t *testing.T, got string, errs ...error) {
+	t.Helper()
+	payload := assertRESPPrefixAndCRLF(t, got, '-', "error")
+	if len(errs) == 0 {
+		t.Fatal("wanted errors range must not be empty in ExpectErrWithin")
+	}
+
+	for _, err := range errs {
+		if strings.Contains(payload, err.Error()) {
+			return
+		}
+	}
+
+	t.Fatalf("expected error to be on of %+v, but got %q instead.", errs, got)
 }
 
 func ExpectInt(t *testing.T, got string, want int64) {

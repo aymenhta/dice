@@ -2,6 +2,7 @@ package commands_test
 
 import (
 	"net"
+	"strconv"
 	"testing"
 
 	"github.com/aymenhta/dice/cmd/server/dice_server"
@@ -166,10 +167,87 @@ func TestSetWithInvalidOptions__ReturnsAnError(t *testing.T) {
 	srv := dice_server.DiceServer{Store: store.NewStore()}
 	go srv.HandleClient(sc)
 
-	th.EncodeCmdTo(t, cc, "SET", "k", "v", "BOGUS")
-	n, err := cc.Read(buff)
-	if err != nil {
-		t.Fatal(err)
-	}
-	th.ExpectErr(t, utils.BStr(buff[:n]), utils.ErrSyntaxError)
+	got := th.SendCmdWithReply(t, cc, buff, "SET", "k", "v", "BOGUS")
+	th.ExpectErr(t, got, utils.ErrSyntaxError)
+}
+
+// -------------------------------------------------
+// INCR / DECR
+// -------------------------------------------------
+
+func TestIncrCmdWithMissingKey__StartsAtOne(t *testing.T) {
+	t.Parallel()
+	sc, cc := net.Pipe()
+	defer cc.Close()
+	var buff []byte = make([]byte, 1024)
+
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+	go srv.HandleClient(sc)
+
+	got := th.SendCmdWithReply(t, cc, buff, "INCR", "counter")
+	th.ExpectInt(t, got, 1)
+}
+
+func TestDecrCmdWithMissingKey__StartsAtMinusOne(t *testing.T) {
+	t.Parallel()
+	sc, cc := net.Pipe()
+	defer cc.Close()
+	var buff []byte = make([]byte, 1024)
+
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+	go srv.HandleClient(sc)
+
+	got := th.SendCmdWithReply(t, cc, buff, "DECR", "counter")
+	th.ExpectInt(t, got, -1)
+}
+
+func TestIncrCmdIncrementsExistingInteger(t *testing.T) {
+	t.Parallel()
+	sc, cc := net.Pipe()
+	defer cc.Close()
+	var buff []byte = make([]byte, 1024)
+
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+	go srv.HandleClient(sc)
+
+	got := th.SendCmdWithReply(t, cc, buff, "SET", "counter", "5")
+	th.ExpectOKStr(t, got)
+
+	got = th.SendCmdWithReply(t, cc, buff, "INCR", "counter")
+	th.ExpectInt(t, got, 6)
+}
+
+func TestDecrCmdDecrementsExistingInteger(t *testing.T) {
+	t.Parallel()
+	sc, cc := net.Pipe()
+	defer cc.Close()
+	var buff []byte = make([]byte, 1024)
+
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+	go srv.HandleClient(sc)
+
+	got := th.SendCmdWithReply(t, cc, buff, "SET", "counter", "5")
+	th.ExpectOKStr(t, got)
+
+	got = th.SendCmdWithReply(t, cc, buff, "DECR", "counter")
+	th.ExpectInt(t, got, 4)
+}
+
+func TestIncrDecrCmdsWithNonIntegerValues__ReturnsError(t *testing.T) {
+	t.Parallel()
+	sc, cc := net.Pipe()
+	defer cc.Close()
+	var buff []byte = make([]byte, 1024)
+
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+	go srv.HandleClient(sc)
+
+	got := th.SendCmdWithReply(t, cc, buff, "SET", "k", "abcd")
+	th.ExpectOKStr(t, got)
+
+	got = th.SendCmdWithReply(t, cc, buff, "INCR", "k")
+	th.ExpectErrOneOf(t, got, strconv.ErrSyntax, strconv.ErrRange)
+
+	got = th.SendCmdWithReply(t, cc, buff, "DECR", "k")
+	th.ExpectErrOneOf(t, got, strconv.ErrSyntax, strconv.ErrRange)
 }
