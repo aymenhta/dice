@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/aymenhta/dice/internal/utils"
 )
 
 func EncodeCmdTo(t *testing.T, w io.Writer, args ...string) {
@@ -45,6 +47,14 @@ func ExpectSStr(t *testing.T, got string, want string) {
 	payload := assertRESPPrefixAndCRLF(t, got, '+', "simple string")
 	if payload != want {
 		t.Fatalf("expected simple string %q, got %q", want, payload)
+	}
+}
+
+func ExpectOK(t *testing.T, got []byte) {
+	t.Helper()
+	payload := assertRESPPrefixAndCRLF(t, utils.BStr(got), '+', "simple string")
+	if payload != "OK" {
+		t.Fatalf("expected simple string %q, got %q", "OK", payload)
 	}
 }
 
