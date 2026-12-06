@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
@@ -361,6 +362,9 @@ func (cm *RespCommandManager) incr_decrByDelta(db *store.Database, args [][]byte
 	key := utils.BStr(utils.CopyBytes(args[0]))
 	entry, ok := db.Get(key)
 	if !ok || entry.IsExpired(time.Now()) {
+		if delta == math.MinInt64 {
+			return cm.WriteError(utils.ErrIncrDecrOverflow)
+		}
 		db.Set(key, store.NewStringEntry(utils.Int64ToBytes(delta), dsa.None[time.Time]()))
 		return cm.WriteInt64(delta)
 	}

@@ -560,7 +560,7 @@ func TestSetWithNonPositiveOrNonNumericExpireErrors(t *testing.T) {
 }
 
 // -------------------------------------------------
-// INCR / DECR
+// INCR / DECR / INCRBY / DECRBY
 // -------------------------------------------------
 
 func TestIncrCmdWithMissingKey__StartsAtOne(t *testing.T) {
@@ -680,6 +680,188 @@ func TestIncrDecrCmdsWithNonIntegerValues__ReturnsError(t *testing.T) {
 	tc.ExpectOK(t, tc.Do(t, "SET", "k", "abcd"))
 	tc.ExpectErrOneOf(t, tc.Do(t, "INCR", "k"), strconv.ErrSyntax, strconv.ErrRange)
 	tc.ExpectErrOneOf(t, tc.Do(t, "DECR", "k"), strconv.ErrSyntax, strconv.ErrRange)
+}
+
+func TestIncrAndDecrPreservesExistingTTL(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "5", "EX", "100"))
+	tc.ExpectInt(t, tc.Do(t, "INCR", "k"), 6)
+	tc.ExpectTTLWithin(t, "k", 0, 100)
+
+	tc.ExpectOK(t, tc.Do(t, "SET", "k2", "5", "EX", "100"))
+	tc.ExpectInt(t, tc.Do(t, "DECR", "k2"), 4)
+	tc.ExpectTTLWithin(t, "k2", 0, 100)
+}
+
+func TestIncrAndDecrRejectsNonCanonicalIntegers(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	for _, v := range []string{"+5", "007", " 5", "5 ", "-0", ""} {
+		tc.ExpectOK(t, tc.Do(t, "SET", "k", v))
+		tc.ExpectErr(t, tc.Do(t, "INCR", "k"), strconv.ErrSyntax)
+		tc.ExpectErr(t, tc.Do(t, "DECR", "k"), strconv.ErrSyntax)
+	}
+}
+
+func TestIncrByAddsArbitraryAmounts(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectInt(t, tc.Do(t, "INCRBY", "c", "5"), 5)
+	tc.ExpectInt(t, tc.Do(t, "INCRBY", "c", "10"), 15)
+	tc.ExpectInt(t, tc.Do(t, "INCRBY", "c", "-20"), -5)
+}
+
+func TestDecrBySubstractsArbitraryAmounts(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectInt(t, tc.Do(t, "DECRBY", "c", "5"), -5)
+	tc.ExpectInt(t, tc.Do(t, "DECRBY", "c", "10"), -15)
+	tc.ExpectInt(t, tc.Do(t, "DECRBY", "c", "-20"), 5)
+}
+
+func TestIncrByAndDecrByErrorsWhenProvidedWithNonIntegerArg(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectErr(t, tc.Do(t, "INCRBY", "c", "abc"), strconv.ErrSyntax)
+	tc.ExpectErr(t, tc.Do(t, "INCRBY", "c", "1.5"), strconv.ErrSyntax)
+	tc.ExpectErr(t, tc.Do(t, "DECRBY", "c", "abc"), strconv.ErrSyntax)
+	tc.ExpectErr(t, tc.Do(t, "DECRBY", "c", "1.5"), strconv.ErrSyntax)
+	tc.ExpectNullBulkStr(t, tc.Do(t, "GET", "c"))
+}
+
+func TestIncrOverflowErrorsAndLeavesValueUnchaged(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectOK(t, tc.Do(t, "SET", "c", "9223372036854775807")) // MAXINT64
+	tc.ExpectErr(t, tc.Do(t, "INCR", "c"), utils.ErrIncrDecrOverflow)
+	tc.ExpectErr(t, tc.Do(t, "INCRBY", "c", "1"), utils.ErrIncrDecrOverflow)
+	tc.ExpectBulkStr(t, tc.Do(t, "GET", "c"), "9223372036854775807")
+}
+
+func TestDecrByWithMinInt64Errors(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectErr(t, tc.Do(t, "DECRBY", "c", "-9223372036854775808"), utils.ErrIncrDecrOverflow)
 }
 
 // -------------------------------------------------

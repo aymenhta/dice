@@ -78,7 +78,7 @@ func ParseInt64(b []byte) (int64, error) {
 	neg := false
 	switch {
 	case c == 253: // '-' - '0'
-		if l == 1 {
+		if l == 1 || b[1] == '0' {
 			return 0, strconv.ErrSyntax
 		}
 		neg = true
@@ -113,7 +113,8 @@ func ParseInt64(b []byte) (int64, error) {
 	}
 
 	if neg {
-		if v > uint64((-(math.MinInt64 + 1))+1) {
+		const maxNegMag = uint64(1) << 63
+		if v > maxNegMag {
 			// Overflow
 			return 0, strconv.ErrRange
 		}
