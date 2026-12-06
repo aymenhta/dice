@@ -1,6 +1,7 @@
 package commands_test
 
 import (
+	"fmt"
 	"net"
 	"strconv"
 	"testing"
@@ -36,7 +37,7 @@ func TestSetThenGetRoundTrip(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "FOO", "BAR"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "FOO", "BAR"))
 	tc.ExpectBulkStr(t, tc.Do(t, "GET", "FOO"), "BAR")
 }
 
@@ -83,8 +84,8 @@ func TestSetOverwritesExistingValue(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "FOO", "BAR"))
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "FOO", "BAZ"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "FOO", "BAR"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "FOO", "BAZ"))
 	tc.ExpectBulkStr(t, tc.Do(t, "GET", "FOO"), "BAZ")
 }
 
@@ -108,8 +109,8 @@ func TestSetWithEX__SetsTTL(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "k", "v", "EX", "100"))
-	tc.ExpectIntSatisfiesPredicate(t, tc.Do(t, "TTL", "k"), func(x int64) bool { return x > 0 && x <= 100 })
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "v", "EX", "100"))
+	tc.ExpectTTLWithin(t, "k", 0, 100)
 }
 
 func TestSetWithPX__SetsTTL(t *testing.T) {
@@ -132,8 +133,8 @@ func TestSetWithPX__SetsTTL(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "k", "v", "PX", "100000"))
-	tc.ExpectIntSatisfiesPredicate(t, tc.Do(t, "TTL", "k"), func(x int64) bool { return x > 0 && x <= 100 })
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "v", "PX", "100000"))
+	tc.ExpectTTLWithin(t, "k", 0, 100)
 }
 
 func TestSetWithMissingArgs__ReturnsAnError(t *testing.T) {
@@ -180,6 +181,382 @@ func TestSetWithInvalidOptions__ReturnsAnError(t *testing.T) {
 
 	tc := test_helpers.NewTestClient(cc)
 	tc.ExpectErr(t, tc.Do(t, "SET", "k", "v", "BOGUS"), utils.ErrSyntaxError)
+}
+
+func TestSetWithOptNX__OnlySetsWhenAbsent(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "first", "NX"))
+	tc.ExpectNullBulkStr(t, tc.Do(t, "SET", "k", "second", "NX"))
+	tc.ExpectBulkStr(t, tc.Do(t, "GET", "k"), "first")
+}
+
+func TestSetWithOptXX__OnlySetsWhenPresent(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectNullBulkStr(t, tc.Do(t, "SET", "k", "v", "XX"))
+	tc.ExpectNullBulkStr(t, tc.Do(t, "GET", "k"))
+
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "a"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "b", "XX"))
+	tc.ExpectBulkStr(t, tc.Do(t, "GET", "k"), "b")
+}
+
+func TestSetWithNXAndXXTogetherIsASyntaxError(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectErr(t, tc.Do(t, "SET", "k", "v", "NX", "XX"), utils.ErrSyntaxError)
+	tc.ExpectErr(t, tc.Do(t, "SET", "k", "v", "XX", "NX"), utils.ErrSyntaxError)
+}
+
+func TestSetWithGetOptReturnsOldValue(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "v1"))
+	tc.ExpectBulkStr(t, tc.Do(t, "SET", "k", "v2", "GET"), "v1")
+	tc.ExpectBulkStr(t, tc.Do(t, "GET", "k"), "v2")
+}
+
+func TestSetWithGetOptOnMissingKeyReturnsNil(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectNullBulkStr(t, tc.Do(t, "SET", "k", "v", "GET"))
+	tc.ExpectBulkStr(t, tc.Do(t, "GET", "k"), "v")
+}
+
+func TestSetWithNXAndGetOptsOnExistingKeyReturnsOldValueAndDoesNotSet(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "old"))
+	tc.ExpectBulkStr(t, tc.Do(t, "SET", "k", "new", "NX", "GET"), "old")
+	tc.ExpectBulkStr(t, tc.Do(t, "GET", "k"), "old")
+}
+
+func TestPlainSetDiscardsTTL(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "v", "EX", "100"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "v2"))
+	tc.ExpectInt(t, tc.Do(t, "TTL", "k"), -1)
+}
+
+func TestSetWithKEEPTTLOptDiscardsTTL(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "v", "EX", "100"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "v2", "KEEPTTL"))
+	tc.ExpectTTLWithin(t, "k", 0, 100)
+}
+
+func TestSetWithKEEPTTLOptOnKeyWithoutTtlLeavesItAsIs(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "v"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "v2", "KEEPTTL"))
+	tc.ExpectInt(t, tc.Do(t, "TTL", "k"), -1)
+}
+
+func TestSetWithEXATinTheFutureSETSTTL(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	exat := fmt.Sprintf("%d", time.Now().Unix()+100)
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "v", "EXAT", exat))
+	tc.ExpectTTLWithin(t, "k", 90, 100)
+}
+
+func TestSetWithPXATinTheFutureSetsTTL(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	pxat := fmt.Sprintf("%d", time.Now().UnixMilli()+100000)
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "v", "PXAT", pxat))
+	tc.ExpectTTLWithin(t, "k", 90, 100)
+}
+
+func TestSetWithEXATinThePASTExpiresImmediately(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "v", "EXAT", "1"))
+	tc.ExpectNullBulkStr(t, tc.Do(t, "GET", "k"))
+}
+
+func TestSetOptionsAreCaseInsensetive(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "v", "nx", "ex", "100"))
+	tc.ExpectTTLWithin(t, "k", 0, 100)
+}
+
+func TestSetWithConflictingTtlOptionsErrors(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectErr(t, tc.Do(t, "SET", "k", "v", "EX", "10", "PX", "5000"), utils.ErrSyntaxError)
+	tc.ExpectErr(t, tc.Do(t, "SET", "k", "v", "EX", "10", "KEEPTTL"), utils.ErrSyntaxError)
+	tc.ExpectErr(t, tc.Do(t, "SET", "k", "v", "KEEPTTL", "EXAT", "9999999999999"), utils.ErrSyntaxError)
+	tc.ExpectNullBulkStr(t, tc.Do(t, "GET", "k"))
+}
+
+func TestSetWithNonPositiveOrNonNumericExpireErrors(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.ExpectErr(t, tc.Do(t, "SET", "k", "v", "EX", "0"), utils.InvalidExpire("set"))
+	tc.ExpectErr(t, tc.Do(t, "SET", "k", "v", "EX", "-5"), utils.InvalidExpire("set"))
+	tc.ExpectErr(t, tc.Do(t, "SET", "k", "v", "PX", "abc"), strconv.ErrSyntax)
+	tc.ExpectErr(t, tc.Do(t, "SET", "k", "v", "EX"), utils.ErrSyntaxError) // missing it's argument
 }
 
 // -------------------------------------------------
@@ -252,7 +629,7 @@ func TestIncrCmdIncrementsExistingInteger(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "counter", "5"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "counter", "5"))
 	tc.ExpectInt(t, tc.Do(t, "INCR", "counter"), 6)
 }
 
@@ -276,7 +653,7 @@ func TestDecrCmdDecrementsExistingInteger(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "counter", "5"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "counter", "5"))
 	tc.ExpectInt(t, tc.Do(t, "DECR", "counter"), 4)
 }
 
@@ -300,7 +677,7 @@ func TestIncrDecrCmdsWithNonIntegerValues__ReturnsError(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "k", "abcd"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "abcd"))
 	tc.ExpectErrOneOf(t, tc.Do(t, "INCR", "k"), strconv.ErrSyntax, strconv.ErrRange)
 	tc.ExpectErrOneOf(t, tc.Do(t, "DECR", "k"), strconv.ErrSyntax, strconv.ErrRange)
 }
@@ -353,7 +730,7 @@ func TestAppendCmdToExistingKey__ExpandItsValue(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "k", "hello"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "hello"))
 	tc.ExpectInt(t, tc.Do(t, "APPEND", "k", " world"), 11)
 	tc.ExpectBulkStr(t, tc.Do(t, "GET", "k"), "hello world")
 }
@@ -378,7 +755,7 @@ func TestStrlenCmdToExistingKey__ReturnsItsValueLength(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "k", "hello"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "hello"))
 	tc.ExpectInt(t, tc.Do(t, "STRLEN", "k"), 5)
 }
 

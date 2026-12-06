@@ -52,15 +52,14 @@ func (c *DiceTestClient) ExpectSStr(t *testing.T, got string, want string) {
 	}
 }
 
-func (c *DiceTestClient) ExpectOK(t *testing.T, got []byte) {
+func (c *DiceTestClient) ExpectTTLWithin(t *testing.T, key string, lo, hi int64) {
 	t.Helper()
-	payload := assertRESPPrefixAndCRLF(t, utils.BStr(got), '+', "simple string")
-	if payload != "OK" {
-		t.Fatalf("expected simple string %q, got %q", "OK", payload)
-	}
+	c.ExpectIntSatisfiesPredicate(t, c.Do(t, "TTL", key), func(x int64) bool {
+		return x > lo && x <= hi
+	})
 }
 
-func (c *DiceTestClient) ExpectOKStr(t *testing.T, got string) {
+func (c *DiceTestClient) ExpectOK(t *testing.T, got string) {
 	t.Helper()
 	payload := assertRESPPrefixAndCRLF(t, got, '+', "simple string")
 	if payload != "OK" {

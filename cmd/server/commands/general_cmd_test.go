@@ -147,7 +147,7 @@ func TestExistsCmd__ShouldReturnCountOfExistingKeys(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.ExpectOKStr(t, tc.Do(t, "MSET", "name", "aymen", "color", "red"))
+	tc.ExpectOK(t, tc.Do(t, "MSET", "name", "aymen", "color", "red"))
 	tc.ExpectInt(t, tc.Do(t, "EXISTS", "name", "nokey", "color"), 2)
 }
 
@@ -171,7 +171,7 @@ func TestDelCmd__ShouldReturnCountOfDeletedKeys(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.ExpectOKStr(t, tc.Do(t, "MSET", "name", "aymen", "color", "red"))
+	tc.ExpectOK(t, tc.Do(t, "MSET", "name", "aymen", "color", "red"))
 	tc.ExpectInt(t, tc.Do(t, "DEL", "name", "nokey", "color", "otherkey"), 2)
 }
 
@@ -222,7 +222,7 @@ func TestTTLonKeyWithoutExpiry__ShouldReturnMinusOne(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "k", "v"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "v"))
 	tc.ExpectInt(t, tc.Do(t, "TTL", "k"), -1)
 }
 
@@ -269,9 +269,9 @@ func TestExpireSetsTtlOnExistingKey(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "k", "v"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "k", "v"))
 	tc.ExpectInt(t, tc.Do(t, "EXPIRE", "k", "50"), 1)
-	tc.ExpectIntSatisfiesPredicate(t, tc.Do(t, "TTL", "k"), func(x int64) bool { return x > 0 && x <= 50 })
+	tc.ExpectTTLWithin(t, "k", 0, 50)
 }
 
 func TestExpireOnMissingKey__ReturnsZero(t *testing.T) {
@@ -321,7 +321,7 @@ func TestTypeCommand(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "key", "value"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "key", "value"))
 	tc.ExpectInt(t, tc.Do(t, "HSET", "myhash", "key", "value", "key2", "value2"), 2)
 	tc.ExpectInt(t, tc.Do(t, "LPUSH", "mylist", "one", "two", "three"), 3)
 	tc.ExpectInt(t, tc.Do(t, "SADD", "nums", "1", "2", "3"), 3)
@@ -357,15 +357,15 @@ func TestSelectCmd__ShouldIsolatesKeysBetweenDbs(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.ExpectOKStr(t, tc.Do(t, "SELECT", "0"))
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "foo", "db0"))
+	tc.ExpectOK(t, tc.Do(t, "SELECT", "0"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "foo", "db0"))
 
-	tc.ExpectOKStr(t, tc.Do(t, "SELECT", "1"))
+	tc.ExpectOK(t, tc.Do(t, "SELECT", "1"))
 	tc.ExpectNullBulkStr(t, tc.Do(t, "GET", "foo"))
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "foo", "db1"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "foo", "db1"))
 	tc.ExpectBulkStr(t, tc.Do(t, "GET", "foo"), "db1")
 
-	tc.ExpectOKStr(t, tc.Do(t, "SELECT", "0"))
+	tc.ExpectOK(t, tc.Do(t, "SELECT", "0"))
 	tc.ExpectBulkStr(t, tc.Do(t, "GET", "foo"), "db0")
 }
 
@@ -412,16 +412,16 @@ func TestFlushDbCmd__ShouldClearCurrentDbOnly(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.ExpectOKStr(t, tc.Do(t, "SELECT", "0"))
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "a", "1"))
-	tc.ExpectOKStr(t, tc.Do(t, "SELECT", "1"))
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "b", "2"))
+	tc.ExpectOK(t, tc.Do(t, "SELECT", "0"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "a", "1"))
+	tc.ExpectOK(t, tc.Do(t, "SELECT", "1"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "b", "2"))
 
 	// db 1 is selected, so it should be the one to be cleared
-	tc.ExpectOKStr(t, tc.Do(t, "FLUSHDB"))
+	tc.ExpectOK(t, tc.Do(t, "FLUSHDB"))
 
 	tc.ExpectNullBulkStr(t, tc.Do(t, "GET", "b"))
-	tc.ExpectOKStr(t, tc.Do(t, "SELECT", "0"))
+	tc.ExpectOK(t, tc.Do(t, "SELECT", "0"))
 	tc.ExpectBulkStr(t, tc.Do(t, "GET", "a"), "1") // untouched
 }
 
@@ -445,16 +445,16 @@ func TestFlushALLCmd__ShouldClearEveryDb(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.ExpectOKStr(t, tc.Do(t, "SELECT", "0"))
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "a", "1"))
-	tc.ExpectOKStr(t, tc.Do(t, "SELECT", "1"))
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "b", "2"))
+	tc.ExpectOK(t, tc.Do(t, "SELECT", "0"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "a", "1"))
+	tc.ExpectOK(t, tc.Do(t, "SELECT", "1"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "b", "2"))
 
 	// db 1 is selected, so it should be the one to be cleared
-	tc.ExpectOKStr(t, tc.Do(t, "FLUSHALL"))
+	tc.ExpectOK(t, tc.Do(t, "FLUSHALL"))
 
 	tc.ExpectNullBulkStr(t, tc.Do(t, "GET", "b"))
-	tc.ExpectOKStr(t, tc.Do(t, "SELECT", "0"))
+	tc.ExpectOK(t, tc.Do(t, "SELECT", "0"))
 	tc.ExpectNullBulkStr(t, tc.Do(t, "GET", "a"))
 }
 
@@ -478,12 +478,12 @@ func TestDBSizeCmd__ShouldCountOnlyCurrentDB(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.ExpectOKStr(t, tc.Do(t, "SELECT", "0"))
-	tc.ExpectOKStr(t, tc.Do(t, "MSET", "a", "1", "b", "2"))
-	tc.ExpectOKStr(t, tc.Do(t, "SELECT", "1"))
-	tc.ExpectOKStr(t, tc.Do(t, "SET", "c", "3"))
+	tc.ExpectOK(t, tc.Do(t, "SELECT", "0"))
+	tc.ExpectOK(t, tc.Do(t, "MSET", "a", "1", "b", "2"))
+	tc.ExpectOK(t, tc.Do(t, "SELECT", "1"))
+	tc.ExpectOK(t, tc.Do(t, "SET", "c", "3"))
 
 	tc.ExpectInt(t, tc.Do(t, "DBSIZE"), 1)
-	tc.ExpectOKStr(t, tc.Do(t, "SELECT", "0"))
+	tc.ExpectOK(t, tc.Do(t, "SELECT", "0"))
 	tc.ExpectInt(t, tc.Do(t, "DBSIZE"), 2)
 }
