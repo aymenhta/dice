@@ -361,7 +361,7 @@ func TestSelectCmd__ShouldIsolatesKeysBetweenDbs(t *testing.T) {
 	tc.ExpectOK(t, tc.Do(t, "SET", "foo", "db0"))
 
 	tc.ExpectOK(t, tc.Do(t, "SELECT", "1"))
-	tc.ExpectNullBulkStr(t, tc.Do(t, "GET", "foo"))
+	tc.ExpectNull(t, tc.Do(t, "GET", "foo"))
 	tc.ExpectOK(t, tc.Do(t, "SET", "foo", "db1"))
 	tc.ExpectBulkStr(t, tc.Do(t, "GET", "foo"), "db1")
 
@@ -420,7 +420,7 @@ func TestFlushDbCmd__ShouldClearCurrentDbOnly(t *testing.T) {
 	// db 1 is selected, so it should be the one to be cleared
 	tc.ExpectOK(t, tc.Do(t, "FLUSHDB"))
 
-	tc.ExpectNullBulkStr(t, tc.Do(t, "GET", "b"))
+	tc.ExpectNull(t, tc.Do(t, "GET", "b"))
 	tc.ExpectOK(t, tc.Do(t, "SELECT", "0"))
 	tc.ExpectBulkStr(t, tc.Do(t, "GET", "a"), "1") // untouched
 }
@@ -453,9 +453,9 @@ func TestFlushALLCmd__ShouldClearEveryDb(t *testing.T) {
 	// db 1 is selected, so it should be the one to be cleared
 	tc.ExpectOK(t, tc.Do(t, "FLUSHALL"))
 
-	tc.ExpectNullBulkStr(t, tc.Do(t, "GET", "b"))
+	tc.ExpectNull(t, tc.Do(t, "GET", "b"))
 	tc.ExpectOK(t, tc.Do(t, "SELECT", "0"))
-	tc.ExpectNullBulkStr(t, tc.Do(t, "GET", "a"))
+	tc.ExpectNull(t, tc.Do(t, "GET", "a"))
 }
 
 func TestDBSizeCmd__ShouldCountOnlyCurrentDB(t *testing.T) {

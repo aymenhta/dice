@@ -169,6 +169,13 @@ func (c *DiceTestClient) ExpectNullArray(t *testing.T, got string) {
 	}
 }
 
+func (c *DiceTestClient) ExpectNull(t *testing.T, got string) {
+	t.Helper()
+	if got != "*-1\r\n" && got != "$-1\r\n" {
+		t.Fatalf("expected null array %q or a null bulk string %q, but got %q instead", "*-1\r\n", "$-1\r\n", got)
+	}
+}
+
 // ExpectArray validates a RESP array header (*<count>\r\n), splits out <count>
 // framed RESP elements, and invokes assertElem on each element in order.
 //

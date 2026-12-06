@@ -461,7 +461,7 @@ func (cm *RespCommandManager) cmdMGet(db *store.Database, args [][]byte) error {
 // another connection can observe some keys set and others not yet.
 // Like SET, MSET discards any existing TTL.
 func (cm *RespCommandManager) cmdMSet(db *store.Database, args [][]byte) error {
-	if len(args) != 0 && len(args)%2 != 0 {
+	if len(args) == 0 || len(args)%2 != 0 {
 		return cm.WriteWrongArgsNumError("mset")
 	}
 
