@@ -50,7 +50,7 @@ func (srv *DiceServer) HandleClient(conn net.Conn) {
 	log.Printf("new client has arrived %q\n", conn.RemoteAddr().String())
 
 	if err := manager.SetOptions(resp.RespReadWriterOpts{
-		MaxMultiBulkLength: dsa.Some(512 * 1024 * 1024),
+		MaxMultiBulkLength: dsa.Some(512 * 1024 * 1024), // 512 Mib
 		MaxBulkLength:      dsa.Some(65 * 1024 * 1024),
 		MaxBufferSize:      dsa.Some(4096),
 		RESP2Compat:        dsa.Some(true),
