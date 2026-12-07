@@ -44,7 +44,26 @@ func (c *DiceTestClient) Do(t *testing.T, args ...string) string {
 	return utils.BStr(c.out[:n])
 }
 
-func (c *DiceTestClient) ExpectSStr(t *testing.T, got string, want string) {
+func (c *DiceTestClient) Do2(t *testing.T, command string) string {
+	t.Helper()
+	args := strings.Fields(command)
+	var in bytes.Buffer
+	fmt.Fprintf(&in, "*%d\r\n", len(args))
+	for _, arg := range args {
+		fmt.Fprintf(&in, "$%d\r\n%s\r\n", len(arg), arg)
+	}
+
+	if _, err := in.WriteTo(c.wr); err != nil {
+		t.Fatalf("failed to write encoded command: %v", err)
+	}
+	n, err := c.rd.Read(c.out)
+	if err != nil {
+		t.Fatalf("failed to read the response: %v", err)
+	}
+	return utils.BStr(c.out[:n])
+}
+
+func (c *DiceTestClient) IsSstr(t *testing.T, got string, want string) {
 	t.Helper()
 	payload := assertRESPPrefixAndCRLF(t, got, '+', "simple string")
 	if payload != want {
@@ -52,14 +71,14 @@ func (c *DiceTestClient) ExpectSStr(t *testing.T, got string, want string) {
 	}
 }
 
-func (c *DiceTestClient) ExpectTTLWithin(t *testing.T, key string, lo, hi int64) {
+func (c *DiceTestClient) IsTTLWithin(t *testing.T, key string, lo, hi int64) {
 	t.Helper()
 	c.ExpectIntSatisfiesPredicate(t, c.Do(t, "TTL", key), func(x int64) bool {
 		return x > lo && x <= hi
 	})
 }
 
-func (c *DiceTestClient) ExpectOK(t *testing.T, got string) {
+func (c *DiceTestClient) IsOK(t *testing.T, got string) {
 	t.Helper()
 	payload := assertRESPPrefixAndCRLF(t, got, '+', "simple string")
 	if payload != "OK" {
@@ -67,7 +86,7 @@ func (c *DiceTestClient) ExpectOK(t *testing.T, got string) {
 	}
 }
 
-func (c *DiceTestClient) ExpectErr(t *testing.T, got string, want error) {
+func (c *DiceTestClient) IsErr(t *testing.T, got string, want error) {
 	t.Helper()
 	payload := assertRESPPrefixAndCRLF(t, got, '-', "error")
 	if want == nil {
@@ -78,7 +97,7 @@ func (c *DiceTestClient) ExpectErr(t *testing.T, got string, want error) {
 	}
 }
 
-func (c *DiceTestClient) ExpectErrOneOf(t *testing.T, got string, errs ...error) {
+func (c *DiceTestClient) IsOneOfErrs(t *testing.T, got string, errs ...error) {
 	t.Helper()
 	payload := assertRESPPrefixAndCRLF(t, got, '-', "error")
 	if len(errs) == 0 {
@@ -94,7 +113,7 @@ func (c *DiceTestClient) ExpectErrOneOf(t *testing.T, got string, errs ...error)
 	t.Fatalf("expected error to be on of %+v, but got %q instead.", errs, got)
 }
 
-func (c *DiceTestClient) ExpectInt(t *testing.T, got string, want int64) {
+func (c *DiceTestClient) IsInt(t *testing.T, got string, want int64) {
 	t.Helper()
 	payload := assertRESPPrefixAndCRLF(t, got, ':', "integer")
 
@@ -120,7 +139,7 @@ func (c *DiceTestClient) ExpectIntSatisfiesPredicate(t *testing.T, got string, p
 	}
 }
 
-func (c *DiceTestClient) ExpectBulkStr(t *testing.T, x string, want string) {
+func (c *DiceTestClient) IsBulk(t *testing.T, x string, want string) {
 	t.Helper()
 	if len(x) < 4 || x[0] != '$' {
 		t.Fatalf("expected bulk string reply, got %q", x)
@@ -155,35 +174,35 @@ func (c *DiceTestClient) ExpectBulkStr(t *testing.T, x string, want string) {
 	}
 }
 
-func (c *DiceTestClient) ExpectNullBulkStr(t *testing.T, got string) {
+func (c *DiceTestClient) IsNullBulkStr(t *testing.T, got string) {
 	t.Helper()
 	if got != "$-1\r\n" {
 		t.Fatalf("expected null bulk string %q, got %q", "$-1\r\n", got)
 	}
 }
 
-func (c *DiceTestClient) ExpectNullArray(t *testing.T, got string) {
+func (c *DiceTestClient) IsNullArray(t *testing.T, got string) {
 	t.Helper()
 	if got != "*-1\r\n" {
 		t.Fatalf("expected null array %q, got %q", "*-1\r\n", got)
 	}
 }
 
-func (c *DiceTestClient) ExpectNull(t *testing.T, got string) {
+func (c *DiceTestClient) IsNull(t *testing.T, got string) {
 	t.Helper()
 	if got != "*-1\r\n" && got != "$-1\r\n" {
 		t.Fatalf("expected null array %q or a null bulk string %q, but got %q instead", "*-1\r\n", "$-1\r\n", got)
 	}
 }
 
-// ExpectArray validates a RESP array header (*<count>\r\n), splits out <count>
+// IsArray validates a RESP array header (*<count>\r\n), splits out <count>
 // framed RESP elements, and invokes assertElem on each element in order.
 //
 // Example:
 //
 //	func TestRESPArrayAndNullBulk(t *testing.T) {
 //			raw := "*3\r\n$3\r\nfoo\r\n$-1\r\n:42\r\n"
-//			ExpectArray(t, raw, 3, func(t *testing.T, idx int, elem string) {
+//			IsArray(t, raw, 3, func(t *testing.T, idx int, elem string) {
 //				switch idx {
 //				case 0:
 //					ExpectBulkStr(t, elem, "foo")
@@ -194,7 +213,7 @@ func (c *DiceTestClient) ExpectNull(t *testing.T, got string) {
 //				}
 //			})
 //		}
-func (c *DiceTestClient) ExpectArray(t *testing.T, got string, wantCount int, assertElem func(t *testing.T, idx int, elem string)) {
+func (c *DiceTestClient) IsArray(t *testing.T, got string, wantCount int, assertElem func(t *testing.T, idx int, elem string)) {
 	t.Helper()
 	if len(got) < 4 || got[0] != '*' {
 		t.Fatalf("expected array reply, got %q", got)
@@ -305,68 +324,6 @@ func consumeRESPElement(buf string, start int) (string, int, error) {
 	}
 }
 
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-
-func EncodeCmdTo(t *testing.T, w io.Writer, args ...string) {
-	t.Helper()
-	if w == nil {
-		t.Fatal("writer must not be nil")
-	}
-
-	var buff bytes.Buffer
-	fmt.Fprintf(&buff, "*%d\r\n", len(args))
-	for _, arg := range args {
-		fmt.Fprintf(&buff, "$%d\r\n%s\r\n", len(arg), arg)
-	}
-
-	if _, err := buff.WriteTo(w); err != nil {
-		t.Fatalf("failed to write encoded command: %v", err)
-	}
-}
-
-func SendCmdWithReply(t *testing.T, rw io.ReadWriter, out []byte, args ...string) string {
-	t.Helper()
-	if rw == nil {
-		t.Fatal("writer must not be nil")
-	}
-
-	var buff bytes.Buffer
-	fmt.Fprintf(&buff, "*%d\r\n", len(args))
-	for _, arg := range args {
-		fmt.Fprintf(&buff, "$%d\r\n%s\r\n", len(arg), arg)
-	}
-
-	if _, err := buff.WriteTo(rw); err != nil {
-		t.Fatalf("failed to write encoded command: %v", err)
-	}
-
-	n, err := rw.Read(out)
-	if err != nil {
-		t.Fatalf("failed to read the response: %v", err)
-	}
-
-	return utils.BStr(out[:n])
-}
-
 func assertRESPPrefixAndCRLF(t *testing.T, got string, prefix byte, kind string) string {
 	t.Helper()
 	if len(got) < 3 {
@@ -379,188 +336,4 @@ func assertRESPPrefixAndCRLF(t *testing.T, got string, prefix byte, kind string)
 		t.Fatalf("invalid %s reply: missing trailing CRLF in %q", kind, got)
 	}
 	return got[1 : len(got)-2]
-}
-
-func ExpectSStr(t *testing.T, got string, want string) {
-	t.Helper()
-	payload := assertRESPPrefixAndCRLF(t, got, '+', "simple string")
-	if payload != want {
-		t.Fatalf("expected simple string %q, got %q", want, payload)
-	}
-}
-
-func ExpectOK(t *testing.T, got []byte) {
-	t.Helper()
-	payload := assertRESPPrefixAndCRLF(t, utils.BStr(got), '+', "simple string")
-	if payload != "OK" {
-		t.Fatalf("expected simple string %q, got %q", "OK", payload)
-	}
-}
-
-func ExpectOKStr(t *testing.T, got string) {
-	t.Helper()
-	payload := assertRESPPrefixAndCRLF(t, got, '+', "simple string")
-	if payload != "OK" {
-		t.Fatalf("expected simple string %q, got %q", "OK", payload)
-	}
-}
-
-func ExpectErr(t *testing.T, got string, want error) {
-	t.Helper()
-	payload := assertRESPPrefixAndCRLF(t, got, '-', "error")
-	if want == nil {
-		t.Fatal("want error must not be nil in ExpectErr")
-	}
-	if !strings.Contains(payload, want.Error()) {
-		t.Fatalf("expected error containing %q, got %q", want.Error(), payload)
-	}
-}
-
-func ExpectErrOneOf(t *testing.T, got string, errs ...error) {
-	t.Helper()
-	payload := assertRESPPrefixAndCRLF(t, got, '-', "error")
-	if len(errs) == 0 {
-		t.Fatal("wanted errors range must not be empty in ExpectErrWithin")
-	}
-
-	for _, err := range errs {
-		if strings.Contains(payload, err.Error()) {
-			return
-		}
-	}
-
-	t.Fatalf("expected error to be on of %+v, but got %q instead.", errs, got)
-}
-
-func ExpectInt(t *testing.T, got string, want int64) {
-	t.Helper()
-	payload := assertRESPPrefixAndCRLF(t, got, ':', "integer")
-
-	n, err := strconv.ParseInt(payload, 10, 64)
-	if err != nil {
-		t.Fatalf("failed to parse integer reply %q: %v", payload, err)
-	}
-	if n != want {
-		t.Fatalf("expected integer %d, got %d", want, n)
-	}
-}
-
-func ExpectIntSatisfiesPredicate(t *testing.T, got string, pred func(x int64) bool) {
-	t.Helper()
-	payload := assertRESPPrefixAndCRLF(t, got, ':', "integer")
-
-	n, err := strconv.ParseInt(payload, 10, 64)
-	if err != nil {
-		t.Fatalf("failed to parse integer reply %q: %v", payload, err)
-	}
-	if !pred(n) {
-		t.Fatalf("expected integer %d, but got something else instead", n)
-	}
-}
-
-func ExpectBulkStr(t *testing.T, x string, want string) {
-	t.Helper()
-	if len(x) < 4 || x[0] != '$' {
-		t.Fatalf("expected bulk string reply, got %q", x)
-	}
-
-	crlfIdx := strings.Index(x[1:], "\r\n")
-	if crlfIdx < 0 {
-		t.Fatalf("invalid bulk string: missing length CRLF in %q", x)
-	}
-
-	lenStr := x[1 : 1+crlfIdx]
-	length, err := strconv.ParseInt(lenStr, 10, 64)
-	if err != nil {
-		t.Fatalf("invalid bulk string length %q: %v", lenStr, err)
-	}
-	if length < 0 {
-		t.Fatalf("expected non-negative bulk string length, got %d", length)
-	}
-
-	dataStart := 1 + crlfIdx + 2
-	dataEnd := dataStart + int(length)
-	if dataEnd+2 > len(x) {
-		t.Fatalf("invalid bulk string: truncated payload for length %d in %q", length, x)
-	}
-	if x[dataEnd] != '\r' || x[dataEnd+1] != '\n' {
-		t.Fatalf("invalid bulk string: missing trailing CRLF after data in %q", x)
-	}
-
-	got := x[dataStart:dataEnd]
-	if got != want {
-		t.Fatalf("expected bulk string %q, got %q", want, got)
-	}
-}
-
-func ExpectNullBulkStr(t *testing.T, got string) {
-	t.Helper()
-	if got != "$-1\r\n" {
-		t.Fatalf("expected null bulk string %q, got %q", "$-1\r\n", got)
-	}
-}
-
-func ExpectNullArray(t *testing.T, got string) {
-	t.Helper()
-	if got != "*-1\r\n" {
-		t.Fatalf("expected null array %q, got %q", "*-1\r\n", got)
-	}
-}
-
-// ExpectArray validates a RESP array header (*<count>\r\n), splits out <count>
-// framed RESP elements, and invokes assertElem on each element in order.
-//
-// Example:
-//
-//	func TestRESPArrayAndNullBulk(t *testing.T) {
-//			raw := "*3\r\n$3\r\nfoo\r\n$-1\r\n:42\r\n"
-//			ExpectArray(t, raw, 3, func(t *testing.T, idx int, elem string) {
-//				switch idx {
-//				case 0:
-//					ExpectBulkStr(t, elem, "foo")
-//				case 1:
-//					ExpectNullBulkStr(t, elem)
-//				case 2:
-//					ExpectInt(t, elem, 42)
-//				}
-//			})
-//		}
-func ExpectArray(t *testing.T, got string, wantCount int, assertElem func(t *testing.T, idx int, elem string)) {
-	t.Helper()
-	if len(got) < 4 || got[0] != '*' {
-		t.Fatalf("expected array reply, got %q", got)
-	}
-
-	crlfIdx := strings.Index(got[1:], "\r\n")
-	if crlfIdx < 0 {
-		t.Fatalf("invalid array header: missing CRLF in %q", got)
-	}
-
-	countStr := got[1 : 1+crlfIdx]
-	count, err := strconv.Atoi(countStr)
-	if err != nil {
-		t.Fatalf("invalid array element count %q: %v", countStr, err)
-	}
-	if count < 0 {
-		t.Fatalf("expected non-negative array count, got %d; use ExpectNullArray for *-1\\r\\n", count)
-	}
-	if count != wantCount {
-		t.Fatalf("expected array length %d, got %d in %q", wantCount, count, got)
-	}
-
-	offset := 1 + crlfIdx + 2
-	for i := 0; i < count; i++ {
-		elem, nextOffset, err := consumeRESPElement(got, offset)
-		if err != nil {
-			t.Fatalf("invalid array element %d in %q: %v", i, got, err)
-		}
-		if assertElem != nil {
-			assertElem(t, i, elem)
-		}
-		offset = nextOffset
-	}
-
-	if offset != len(got) {
-		t.Fatalf("unexpected trailing bytes after %d array elements: %q", count, got[offset:])
-	}
 }
