@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aymenhta/dice/internal/utils"
 )
@@ -61,6 +62,12 @@ func (c *DiceTestClient) Do2(t *testing.T, command string) string {
 		t.Fatalf("failed to read the response: %v", err)
 	}
 	return utils.BStr(c.out[:n])
+}
+
+func (c *DiceTestClient) SetThenLetExpire(t *testing.T, key, value string) {
+	t.Helper()
+	c.IsOK(t, c.Do(t, "SET", key, value, "PX", "20"))
+	time.Sleep(80 * time.Millisecond)
 }
 
 func (c *DiceTestClient) IsSstr(t *testing.T, got string, want string) {

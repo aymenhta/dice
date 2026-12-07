@@ -560,6 +560,107 @@ func TestSetWithNonPositiveOrNonNumericExpireErrors(t *testing.T) {
 	tc.IsErr(t, tc.Do(t, "SET", "k", "v", "EX"), utils.ErrSyntaxError) // missing it's argument
 }
 
+func TestSetWithNxOptShouldSucceedOverAnExpiredKey(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.SetThenLetExpire(t, "k", "old")
+	tc.IsOK(t, tc.Do2(t, "SET k new NX"))
+	tc.IsBulk(t, tc.Do2(t, "GET k"), "new")
+}
+
+func TestSetWithXxOptShouldFailOverAnExpiredKey(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.SetThenLetExpire(t, "k", "old")
+	tc.IsNull(t, tc.Do2(t, "SET k new XX"))
+	tc.IsNull(t, tc.Do2(t, "GET k"))
+}
+
+func TestSetWithGetOptOverAnExpiredKeyReurnsNull(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.SetThenLetExpire(t, "k", "old")
+	tc.IsNull(t, tc.Do2(t, "SET k new GET"))
+	tc.IsBulk(t, tc.Do2(t, "GET k"), "new")
+}
+
+func TestSetWithKEEPTTlOptDoesNotResurrectTheTTLofAnExpiredKey(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.SetThenLetExpire(t, "k", "old")
+	tc.IsOK(t, tc.Do2(t, "SET k new KEEPTTL"))
+	tc.IsBulk(t, tc.Do2(t, "GET k"), "new")
+	tc.IsInt(t, tc.Do2(t, "TTL k"), -1)
+}
+
 // -------------------------------------------------
 // INCR / DECR / INCRBY / DECRBY
 // -------------------------------------------------
@@ -865,6 +966,35 @@ func TestDecrByWithMinInt64Errors(t *testing.T) {
 	tc.IsErr(t, tc.Do(t, "DECRBY", "c", "-9223372036854775808"), utils.ErrIncrDecrOverflow)
 }
 
+func TestIncrAndDecrOnExpiredKeyShouldStartFromZero(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.SetThenLetExpire(t, "k", "41")
+	tc.IsInt(t, tc.Do2(t, "INCR k"), 1)
+	tc.IsInt(t, tc.Do2(t, "TTL k"), -1)
+
+	tc.SetThenLetExpire(t, "k2", "41")
+	tc.IsInt(t, tc.Do2(t, "DECR k2"), -1)
+	tc.IsInt(t, tc.Do2(t, "TTL k"), -1)
+}
+
 // -------------------------------------------------
 // APPEND / STRLEN / TYPE
 // -------------------------------------------------
@@ -916,6 +1046,56 @@ func TestAppendCmdToExistingKey__ExpandItsValue(t *testing.T) {
 	tc.IsOK(t, tc.Do(t, "SET", "k", "hello"))
 	tc.IsInt(t, tc.Do(t, "APPEND", "k", " world"), 11)
 	tc.IsBulk(t, tc.Do(t, "GET", "k"), "hello world")
+}
+
+func TestAppendOnExpiredKeyShouldStartAFreshValue(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.SetThenLetExpire(t, "key", "old")
+	tc.IsInt(t, tc.Do2(t, "APPEND k new"), 3)
+	tc.IsBulk(t, tc.Do2(t, "GET k"), "new")
+}
+
+func TestAppendPreservesExistingTTL(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.IsOK(t, tc.Do(t, "SET", "k", "hello", "EX", "100"))
+	tc.IsInt(t, tc.Do(t, "APPEND", "k", " world"), 11)
+	tc.IsTTLWithin(t, "k", 0, 100)
 }
 
 func TestStrlenCmdToExistingKey__ReturnsItsValueLength(t *testing.T) {
@@ -1408,7 +1588,7 @@ func TestSetRangePreservesExisitingTTL(t *testing.T) {
 	tc.IsTTLWithin(t, "k", 0, 100)
 }
 
-func TestAppendPreservesExistingTTL(t *testing.T) {
+func TestSetRangeStartsFreshValueOnExpiredKey(t *testing.T) {
 	done := make(chan struct{})
 	srv := dice_server.DiceServer{Store: store.NewStore()}
 
@@ -1428,9 +1608,9 @@ func TestAppendPreservesExistingTTL(t *testing.T) {
 	})
 
 	tc := test_helpers.NewTestClient(cc)
-	tc.IsOK(t, tc.Do(t, "SET", "k", "hello", "EX", "100"))
-	tc.IsInt(t, tc.Do(t, "APPEND", "k", " world"), 11)
-	tc.IsTTLWithin(t, "k", 0, 100)
+	tc.SetThenLetExpire(t, "k", "old-value")
+	tc.IsInt(t, tc.Do2(t, "SETRANGE k 1 x"), 2)
+	tc.IsBulk(t, tc.Do2(t, "GET k"), "\x00x")
 }
 
 // ---------------------------------------------------------------------
@@ -1661,4 +1841,32 @@ func TestGetexExatInThePastShouldReturnTheValueThenTheKeyIsGone(t *testing.T) {
 	tc.IsOK(t, tc.Do(t, "SET", "k", "v"))
 	tc.IsBulk(t, tc.Do2(t, "GETEX k EXAT 1"), "v")
 	tc.IsNull(t, tc.Do2(t, "GET k"))
+}
+
+func TestGetdelAndGetexShouldBothReturnNullOnExpiredKey(t *testing.T) {
+	done := make(chan struct{})
+	srv := dice_server.DiceServer{Store: store.NewStore()}
+
+	sc, cc := net.Pipe()
+	go func() {
+		defer close(done)
+		srv.HandleClient(sc)
+	}()
+
+	t.Cleanup(func() {
+		cc.Close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("server handler did not terminate")
+		}
+	})
+
+	tc := test_helpers.NewTestClient(cc)
+	tc.SetThenLetExpire(t, "a", "old")
+	tc.IsNull(t, tc.Do2(t, "GETDEL a"))
+
+	tc.SetThenLetExpire(t, "b", "old")
+	tc.IsNull(t, tc.Do2(t, "GETEX a PERSIST"))
+	tc.IsInt(t, tc.Do2(t, "EXISTS a"), 0)
 }
