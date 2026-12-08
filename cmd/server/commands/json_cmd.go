@@ -198,3 +198,41 @@ func (mc *RespCommandManager) cmdJSON_Del(db *store.Database, args [][]byte) err
 	db.Update(key, e)
 	return mc.WriteInt(n)
 }
+
+// FIXME: responses don't return in the expected order (golang maps, don't keep track of order)
+func (mc *RespCommandManager) cmdJSON_Strlen(db *store.Database, args [][]byte) error {
+	key := utils.BStr(args[0])
+	path := utils.BStr(args[1])
+
+	e, ok := lives(db, key)
+	if !ok {
+		return mc.WriteError(errors.New("document doesn't exist"))
+	}
+
+	jsonE, ok := e.AsJson()
+	if !ok {
+		mc.WriteWrongTypeError()
+	}
+
+	p, err := jsonpath.Parse(path)
+	if err != nil {
+		mc.WriteError(err)
+	}
+
+	matches := slices.Collect(p.Select(jsonE.Document).All())
+	if len(matches) == 0 {
+		return mc.WriteEmptyArray()
+	}
+
+	mc.WriteArrayHeader(len(matches))
+	for _, match := range matches {
+		switch v := match.(type) {
+		case string:
+			mc.WriteInt(len(v))
+		default:
+			mc.WriteNullString()
+		}
+	}
+
+	return mc.Werr()
+}
