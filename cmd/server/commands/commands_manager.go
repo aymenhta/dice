@@ -290,6 +290,18 @@ func (mc *RespCommandManager) Dispatch(store *store.Store, args [][]byte) error 
 		}
 		return mc.cmdSMIsMember(db, args)
 
+	// json commands
+	case "json.set":
+		if len(args) != 3 && len(args) != 4 {
+			return mc.WriteWrongArgsNumError(cmd)
+		}
+		return mc.cmdJSON_Set(db, args)
+	case "json.get":
+		if len(args) < 1 {
+			return mc.WriteWrongArgsNumError(cmd)
+		}
+		return mc.cmdJSON_Get(db, args)
+
 	// general commands
 	case "ping":
 		return mc.cmdPing(args)

@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/aymenhta/dice/internal/resp/static"
+	"github.com/theory/jsonpath"
 	"github.com/zeebo/xxh3"
 )
 
@@ -296,4 +297,17 @@ func MaxInt(x, y int) int {
 		return x
 	}
 	return y
+}
+
+func JsonPathExists(data any, path string) (bool, error) {
+	p, err := jsonpath.Parse(path)
+	if err != nil {
+		return false, err
+	}
+
+	nodes := p.Select(data)
+	for range nodes.All() {
+		return true, nil
+	}
+	return false, nil
 }

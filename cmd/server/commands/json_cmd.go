@@ -1,0 +1,153 @@
+package commands
+
+import (
+	"encoding/json/v2"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/aymenhta/dice/internal/dsa"
+	"github.com/aymenhta/dice/internal/selector"
+	"github.com/aymenhta/dice/internal/store"
+	"github.com/aymenhta/dice/internal/utils"
+	"github.com/theory/jsonpath"
+)
+
+func (mc *RespCommandManager) cmdJSON_Set(db *store.Database, args [][]byte) error {
+	key := utils.BStr(utils.CopyBytes(args[0]))
+	path := utils.BStr(args[1])
+	value := utils.CopyBytes(args[2])
+
+	condition := dsa.None[string]()
+	if len(args) == 4 {
+		switch utils.BStr(utils.BytesToLower(args[3])) {
+		case "nx":
+			condition = dsa.Some("nx")
+		case "xx":
+			condition = dsa.Some("xx")
+		default:
+			return mc.WriteError(utils.ErrSyntaxError)
+		}
+	}
+
+	e, ok := lives(db, key)
+	if !ok {
+		if path != "$" {
+			return mc.WriteError(utils.ErrNewObjectsMustBeCreatedAtRoot)
+		}
+
+		if condition.IsSomeAnd(func(v string) bool { return v == "xx" }) {
+			return mc.WriteNullString()
+		}
+
+		var doc any
+		if err := json.Unmarshal(value, &doc); err != nil {
+			return mc.WriteError(errors.New("not a valid json"))
+		}
+
+		db.Set(key, store.NewJsonEntry(doc, dsa.None[time.Time]()))
+		return mc.WriteOK()
+	}
+
+	jsonEntry, ok := e.AsJson()
+	if !ok {
+		return mc.WriteWrongTypeError()
+	}
+
+	// check conditions
+	if condition.IsSome() {
+		pathExists, err := utils.JsonPathExists(jsonEntry.Document, path)
+		if err != nil {
+			return mc.WriteError(err)
+		}
+		cond := condition.OrEmpty()
+		if (cond == "nx" && pathExists) || (cond == "xx" && !pathExists) {
+			return mc.WriteNullString()
+		}
+	}
+
+	var doc any
+	if err := json.Unmarshal(value, &doc); err != nil {
+		return mc.WriteError(errors.New("not a valid json"))
+	}
+
+	var s selector.Selector
+	nowDoc, err := s.SetValues(jsonEntry.Document, path, doc)
+	if err != nil {
+		return mc.WriteError(err)
+	}
+
+	db.Lock()
+	defer db.Unlock()
+	jsonEntry.Document = nowDoc
+	return mc.WriteOK()
+}
+
+func (mc *RespCommandManager) cmdJSON_Get(db *store.Database, args [][]byte) error {
+	key := utils.BStr(args[0])
+	paths := make([]string, 0, len(args)-1)
+	if len(args)-1 > 0 {
+		for _, v := range args[1:] {
+			paths = append(paths, utils.BStr(v))
+		}
+	}
+
+	e, ok := lives(db, key)
+	if !ok {
+		return mc.WriteNullString()
+	}
+
+	jsonEntry, ok := e.AsJson()
+	if !ok {
+		return mc.WriteWrongTypeError()
+	}
+
+	if len(paths) == 0 {
+		out, err := json.Marshal(jsonEntry.Document)
+		if err != nil {
+			return mc.WriteError(err)
+		}
+
+		return mc.WriteBytes(out)
+	}
+
+	if len(paths) == 0 {
+		out, err := json.Marshal(jsonEntry.Document)
+		if err != nil {
+			return mc.WriteError(err)
+		}
+
+		return mc.WriteBytes(out)
+	}
+
+	if len(paths) == 1 {
+		p, err := jsonpath.Parse(paths[0])
+		if err != nil {
+			return mc.WriteError(err)
+		}
+
+		nodes := slices.Collect(p.Select(jsonEntry.Document).All())
+		out, err := json.Marshal(nodes)
+		if err != nil {
+			return mc.WriteError(err)
+		}
+
+		return mc.WriteBytes(out)
+	}
+
+	obj := make(map[string]any)
+	for _, path := range paths {
+		p, err := jsonpath.Parse(path)
+		if err != nil {
+			return mc.WriteError(err)
+		}
+		obj[path] = slices.Collect(p.Select(jsonEntry.Document).All())
+	}
+
+	out, err := json.Marshal(obj)
+	if err != nil {
+		return mc.WriteError(err)
+	}
+
+	return mc.WriteBytes(out)
+}
