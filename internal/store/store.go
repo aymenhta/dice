@@ -41,6 +41,13 @@ func NewSetEntry(value dsa.Set[string], ttl dsa.Option[time.Time]) *Entry {
 	}
 }
 
+func NewJsonEntry(document any, ttl dsa.Option[time.Time]) *Entry {
+	return &Entry{
+		Value: &JsonEntry{Document: document},
+		Ttl:   ttl,
+	}
+}
+
 func (e *Entry) IsExpired(now time.Time) bool {
 	if e.Ttl.IsNone() {
 		return false
@@ -99,6 +106,19 @@ func (e *Entry) AsSet() (*SetEntry, bool) {
 	}
 
 	return sv, true
+}
+
+func (e *Entry) AsJson() (*JsonEntry, bool) {
+	if e.Value.Kind() != JSON_KIND {
+		return nil, false
+	}
+
+	js, ok := e.Value.(*JsonEntry)
+	if !ok {
+		return nil, false
+	}
+
+	return js, true
 }
 
 type Store struct {

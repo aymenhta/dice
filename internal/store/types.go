@@ -13,6 +13,7 @@ const (
 	HASH_KIND
 	LIST_KIND
 	SET_KIND
+	JSON_KIND
 )
 
 type IEntryType interface {
@@ -111,4 +112,22 @@ func (s *SetEntry) Kind() EntryKind {
 
 func (s *SetEntry) TypeName() string {
 	return "set"
+}
+
+/**
+ * ===========================================
+ * 			JSON
+ * ===========================================
+ */
+
+type JsonEntry struct {
+	Document any
+}
+
+func (s *JsonEntry) Kind() EntryKind {
+	return JSON_KIND
+}
+
+func (s *JsonEntry) TypeName() string {
+	return "json"
 }
