@@ -151,3 +151,50 @@ func (mc *RespCommandManager) cmdJSON_Get(db *store.Database, args [][]byte) err
 
 	return mc.WriteBytes(out)
 }
+
+func (mc *RespCommandManager) cmdJSON_Del(db *store.Database, args [][]byte) error {
+	key := utils.BStr(args[0])
+	path := dsa.None[string]()
+	if len(args) == 2 {
+		path = dsa.Some(utils.BStr(args[1]))
+	}
+
+	e, ok := lives(db, key)
+	if !ok {
+		return mc.WriteInt64(0)
+	}
+
+	jsonEntry, ok := e.AsJson()
+	if !ok {
+		mc.WriteWrongTypeError()
+	}
+
+	if path.IsNoneOr(func(v string) bool { return v == "$" }) {
+		// delete that entry
+		db.Remove(key)
+		return mc.WriteInt64(1)
+	}
+
+	var s selector.Selector
+	doc, n, err := s.DeleteValues(jsonEntry.Document, path.OrEmpty())
+	if err != nil {
+		mc.WriteError(err)
+	}
+
+	// check if empty
+	marshaledDoc, err := json.Marshal(doc)
+	if err != nil {
+		mc.WriteError(err)
+	}
+	switch utils.BStr(marshaledDoc) {
+	case "{}", "[]", "":
+		db.Remove(key)
+		return mc.WriteInt(n)
+	default:
+		break
+	}
+
+	jsonEntry.Document = doc
+	db.Update(key, e)
+	return mc.WriteInt(n)
+}
