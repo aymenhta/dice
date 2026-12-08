@@ -3,6 +3,7 @@ package commands
 import (
 	"encoding/json/v2"
 	"errors"
+	"reflect"
 	"slices"
 	"time"
 
@@ -231,6 +232,62 @@ func (mc *RespCommandManager) cmdJSON_Strlen(db *store.Database, args [][]byte) 
 			mc.WriteInt(len(v))
 		default:
 			mc.WriteNullString()
+		}
+	}
+
+	return mc.Werr()
+}
+
+func (mc *RespCommandManager) cmdJSON_Type(db *store.Database, args [][]byte) error {
+	key := utils.BStr(args[0])
+	path := dsa.None[string]()
+	if len(args) == 2 {
+		path = dsa.Some(utils.BStr(args[1]))
+	}
+
+	e, ok := lives(db, key)
+	if !ok {
+		return mc.WriteError(errors.New("document doesn't exist"))
+	}
+
+	jsonE, ok := e.AsJson()
+	if !ok {
+		mc.WriteWrongTypeError()
+	}
+
+	pathValue := path.OrElse("$")
+
+	p, err := jsonpath.Parse(pathValue)
+	if err != nil {
+		mc.WriteError(err)
+	}
+
+	matches := slices.Collect(p.Select(jsonE.Document).All())
+	if len(matches) == 0 {
+		return mc.WriteString("null")
+	}
+
+	mc.WriteArrayHeader(len(matches))
+	for _, match := range matches {
+		switch v := match.(type) {
+		case map[any]any, map[string]any:
+			mc.WriteString("object")
+		case []any:
+			mc.WriteString("array")
+		case string:
+			mc.WriteString("string")
+		case int, int32, int64, float32, float64:
+			mc.WriteString("number")
+		case bool:
+			mc.WriteString("boolean")
+		case nil:
+			mc.WriteString("null")
+		default:
+			if reflect.ValueOf(v).Kind() == reflect.Map {
+				mc.WriteString("object")
+			} else {
+				mc.WriteNullString()
+			}
 		}
 	}
 
