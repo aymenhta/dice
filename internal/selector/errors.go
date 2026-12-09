@@ -2,8 +2,7 @@ package selector
 
 import "errors"
 
-// Sentinel errors returned by [Selector]. They mirror the JsonUtilCode values
-// produced by the valkey-json C++ Selector. Use [errors.Is] to test for them
+// Sentinel errors returned by [Selector]. Use [errors.Is] to test for them
 // and [IsSyntaxError] to distinguish errors that abort an entire evaluation
 // from ones that merely end a single search branch.
 var (
@@ -34,7 +33,7 @@ var (
 
 // IsSyntaxError reports whether err is a syntax error. A syntax error aborts
 // the whole evaluation; any other error only ends the search branch that hit
-// it, which mirrors Selector::isSyntaxError in valkey-json.
+// it
 func IsSyntaxError(err error) bool {
 	return errors.Is(err, ErrInvalidPath)
 }

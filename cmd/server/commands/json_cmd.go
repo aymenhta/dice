@@ -464,3 +464,49 @@ func (mc *RespCommandManager) cmdJson_ArrLen(db *store.Database, args [][]byte) 
 
 	return mc.Werr()
 }
+
+func (mc *RespCommandManager) cmdJson_ArrAppend(db *store.Database, args [][]byte) error {
+	key := utils.BStr(args[0])
+	path := utils.BStr(args[1])
+	jsonVals := make([]any, 0, len(args)-2)
+	for _, arg := range args[2:] {
+		var parsed any
+		if err := json.Unmarshal(utils.CopyBytes(arg), &parsed); err != nil {
+			return mc.WriteError(utils.ErrNotValidJson)
+		}
+
+		jsonVals = append(jsonVals, parsed)
+	}
+
+	e, ok := lives(db, key)
+	if !ok {
+		return mc.WriteNullString()
+	}
+
+	jsonE, ok := e.AsJson()
+	if !ok {
+		mc.WriteWrongTypeError()
+	}
+
+	doc := jsonE.Document
+	var s selector.Selector
+	doc, lengths, err := s.ArrAppend(doc, path, jsonVals...)
+	if err != nil {
+		mc.WriteError(err)
+	}
+
+	// update the document
+	db.Lock()
+	jsonE.Document = doc
+	db.Unlock()
+
+	mc.WriteArrayHeader(len(lengths))
+	for _, v := range lengths {
+		if v == -1 {
+			mc.WriteNullString()
+		} else {
+			mc.WriteInt(v)
+		}
+	}
+	return mc.Werr()
+}

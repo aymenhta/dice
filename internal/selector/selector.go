@@ -1,5 +1,4 @@
-// Package selector extends [github.com/theory/jsonpath] with the READ / INSERT /
-// UPDATE / DELETE evaluation model of valkey-json's C++ Selector.
+// Package selector extends [github.com/theory/jsonpath] with the READ / INSERT / UPDATE / DELETE.
 //
 // A Selector evaluates RFC 9535 paths, parsed by the jsonpath package itself,
 // against a document decoded by encoding/json (map[string]any, []any and scalars), and reports every
@@ -20,8 +19,9 @@
 //
 //	newDoc, n, err := s.DeleteValues(doc, path)
 //
-// Notes, as in valkey-json:
-//   - Inserting into an array is not allowed (that is ARRINSERT/ARRAPPEND).
+// Notes:
+//   - SetValues never grows an array; use [Selector.ArrAppend] and
+//     [Selector.ArrInsert] (JSON.ARRAPPEND / JSON.ARRINSERT) for that.
 //   - A new object key is created only when it is the last child of the path
 //     and the path has no recursive descent.
 //   - Only RFC 9535 syntax is accepted; a path must start with `$`.
@@ -32,6 +32,7 @@
 package selector
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
@@ -394,7 +395,7 @@ func (s *Selector) applySegment(seg *spec.Segment, rest []*spec.Segment, node an
 			}
 		}
 		if _, isObj := node.(map[string]any); allNames && !isObj {
-			return ErrCannotInsertIntoNonObject
+			return notObject("", node, path)
 		}
 	}
 	seen := map[string]bool{}
@@ -425,7 +426,7 @@ func (s *Selector) expand(sel spec.Selector, node any, path []string, rec, singl
 		obj, ok := node.(map[string]any)
 		if !ok {
 			if s.mode != modeRead {
-				return nil, ErrCannotInsertIntoNonObject
+				return nil, notObject(string(sel), node, path)
 			}
 			return nil, nil
 		}
@@ -507,4 +508,34 @@ func (s *Selector) located(lns []*spec.LocatedNode, node any) []child {
 		sort.SliceStable(out, func(i, j int) bool { return out[i].tok < out[j].tok })
 	}
 	return out
+}
+
+// notObject builds an ErrCannotInsertIntoNonObject that says where it happened.
+func notObject(name string, node any, path []string) error {
+	var typ string
+	switch node.(type) {
+	case nil:
+		typ = "null"
+	case bool:
+		typ = "a boolean"
+	case float64, float32, int, int64, json.Number:
+		typ = "a number"
+	case string:
+		typ = "a string"
+	case []any:
+		typ = "an array"
+	case map[string]any:
+		typ = "an object"
+	default:
+		typ = fmt.Sprintf("a %T", node)
+	}
+	what := "a member name"
+	if name != "" {
+		what = fmt.Sprintf("member %q", name)
+	}
+	msg := fmt.Sprintf("%s was applied to %s at %q", what, typ, pointerOf(path))
+	if _, isStr := node.(string); isStr && len(path) == 0 {
+		msg += " (is the document still an undecoded JSON string?)"
+	}
+	return fmt.Errorf("%w: %s", ErrCannotInsertIntoNonObject, msg)
 }

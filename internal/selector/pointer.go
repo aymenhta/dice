@@ -174,8 +174,7 @@ func deepCopy(v any) any {
 	return v
 }
 
-// sortedKeys returns object keys in a deterministic order (Go maps do not
-// preserve insertion order, unlike the rapidjson DOM used by valkey-json).
+// sortedKeys returns object keys in a deterministic order (Go maps do not preserve insertion order).
 func sortedKeys(m map[string]any) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -186,8 +185,7 @@ func sortedKeys(m map[string]any) []string {
 }
 
 // deleteOrder sorts pointers so that deleting in order is always safe:
-// deeper paths first, and higher array indexes before lower ones. This is
-// the equivalent of valkey-json's pathCompare.
+// deeper paths first, and higher array indexes before lower ones.
 func deleteOrder(ptrs []string) {
 	toks := make(map[string][]string, len(ptrs))
 	for _, p := range ptrs {
@@ -211,4 +209,27 @@ func deleteOrder(ptrs []string) {
 		}
 		return false
 	})
+}
+
+// lookup returns the value at toks, if it exists.
+func lookup(node any, toks []string) (any, bool) {
+	for _, t := range toks {
+		switch n := node.(type) {
+		case map[string]any:
+			v, ok := n[t]
+			if !ok {
+				return nil, false
+			}
+			node = v
+		case []any:
+			i, ok := arrayIndex(t, len(n))
+			if !ok {
+				return nil, false
+			}
+			node = n[i]
+		default:
+			return nil, false
+		}
+	}
+	return node, true
 }

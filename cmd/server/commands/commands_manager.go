@@ -331,6 +331,11 @@ func (mc *RespCommandManager) Dispatch(store *store.Store, args [][]byte) error 
 			return mc.WriteWrongArgsNumError(cmd)
 		}
 		return mc.cmdJson_ArrLen(db, args)
+	case "json.arrappend":
+		if len(args) < 3 {
+			return mc.WriteWrongArgsNumError(cmd)
+		}
+		return mc.cmdJson_ArrAppend(db, args)
 
 	// general commands
 	case "ping":
