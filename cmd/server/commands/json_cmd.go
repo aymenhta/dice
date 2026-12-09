@@ -3,6 +3,7 @@ package commands
 import (
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"time"
@@ -43,7 +44,7 @@ func (mc *RespCommandManager) cmdJSON_Set(db *store.Database, args [][]byte) err
 
 		var doc any
 		if err := json.Unmarshal(value, &doc); err != nil {
-			return mc.WriteError(errors.New("not a valid json"))
+			return mc.WriteError(utils.ErrNotValidJson)
 		}
 
 		db.Set(key, store.NewJsonEntry(doc, dsa.None[time.Time]()))
@@ -69,7 +70,7 @@ func (mc *RespCommandManager) cmdJSON_Set(db *store.Database, args [][]byte) err
 
 	var doc any
 	if err := json.Unmarshal(value, &doc); err != nil {
-		return mc.WriteError(errors.New("not a valid json"))
+		return mc.WriteError(utils.ErrNotValidJson)
 	}
 
 	var s selector.Selector
@@ -207,7 +208,7 @@ func (mc *RespCommandManager) cmdJSON_Strlen(db *store.Database, args [][]byte) 
 
 	e, ok := lives(db, key)
 	if !ok {
-		return mc.WriteError(errors.New("document doesn't exist"))
+		return mc.WriteError(utils.ErrDocumentDoesNotExist)
 	}
 
 	jsonE, ok := e.AsJson()
@@ -247,7 +248,7 @@ func (mc *RespCommandManager) cmdJSON_Type(db *store.Database, args [][]byte) er
 
 	e, ok := lives(db, key)
 	if !ok {
-		return mc.WriteError(errors.New("document doesn't exist"))
+		return mc.WriteError(utils.ErrDocumentDoesNotExist)
 	}
 
 	jsonE, ok := e.AsJson()
@@ -303,7 +304,7 @@ func (mc *RespCommandManager) cmdJSON_Toggle(db *store.Database, args [][]byte) 
 
 	e, ok := lives(db, key)
 	if !ok {
-		return mc.WriteError(errors.New("document doesn't exist"))
+		return mc.WriteError(utils.ErrDocumentDoesNotExist)
 	}
 
 	jsonE, ok := e.AsJson()
@@ -344,6 +345,74 @@ func (mc *RespCommandManager) cmdJSON_Toggle(db *store.Database, args [][]byte) 
 		jsonE.Document = doc
 		db.Unlock()
 	}
+
+	mc.WriteArrayHeader(len(out))
+	for _, v := range out {
+		if v.IsNone() {
+			mc.WriteNullString()
+		} else {
+			mc.WriteInt(v.OrEmpty())
+		}
+	}
+
+	return mc.Werr()
+}
+
+func (mc *RespCommandManager) cmdJSON_StrAppend(db *store.Database, args [][]byte) error {
+	key := utils.BStr(args[0])
+	path := utils.BStr(args[1])
+	jsonStr := utils.CopyBytes(args[2])
+
+	var rawSuffix any
+	if err := json.Unmarshal(jsonStr, &rawSuffix); err != nil {
+		fmt.Println("err is", err)
+		return mc.WriteError(utils.ErrNotValidJson)
+	}
+
+	suffix, ok := rawSuffix.(string)
+	if !ok {
+		return mc.WriteError(errors.New("input must be a valid json string"))
+	}
+
+	e, ok := lives(db, key)
+	if !ok {
+		return mc.WriteError(utils.ErrDocumentDoesNotExist)
+	}
+
+	jsonE, ok := e.AsJson()
+	if !ok {
+		mc.WriteWrongTypeError()
+	}
+
+	var read selector.Selector
+	if err := read.GetValues(jsonE.Document, path); err != nil {
+		return mc.WriteError(err)
+	}
+
+	doc := jsonE.Document
+	out := make([]dsa.Option[int], 0)
+	for _, vi := range read.ResultSet() {
+		ogStr, ok := vi.Value.(string)
+		if !ok {
+			out = append(out, dsa.None[int]())
+			continue
+		}
+
+		newVal := fmt.Sprintf("%s%s", ogStr, suffix)
+
+		var write selector.Selector
+		var err error
+		if doc, err = write.SetValues(doc, pointerToPath(vi.Path), newVal); err != nil {
+			return mc.WriteError(err)
+		}
+
+		out = append(out, dsa.Some(len(newVal)))
+	}
+
+	// update the document
+	db.Lock()
+	jsonE.Document = doc
+	db.Unlock()
 
 	mc.WriteArrayHeader(len(out))
 	for _, v := range out {

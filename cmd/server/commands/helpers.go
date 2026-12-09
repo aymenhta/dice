@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"encoding/json/v2"
 	"strings"
 	"time"
 
@@ -25,7 +26,7 @@ func lives(db *store.Database, key string) (*store.Entry, bool) {
 }
 
 func isCmdExpireAllowed(cond []byte, new_ttl time.Time, old_ttl dsa.Option[time.Time]) (bool, error) {
-	if cond == nil || len(cond) == 0 {
+	if len(cond) == 0 {
 		return true, nil
 	}
 
@@ -91,4 +92,10 @@ func pointerToPath(ptr string) string {
 		b.WriteString("']")
 	}
 	return b.String()
+}
+
+func isValidJson(in []byte) bool {
+	out := make([]byte, 0)
+	err := json.Unmarshal(in, out)
+	return err == nil
 }

@@ -20,4 +20,6 @@ var (
 	ErrIndexOutOfRange               = errors.New("index out of range")
 	ErrWrongArgsNum                  = func(cmd string) error { return fmt.Errorf("wrong number of arguments for '%s' command", cmd) }
 	ErrNewObjectsMustBeCreatedAtRoot = errors.New("new objects must be created at the root")
+	ErrNotValidJson                  = errors.New("proivded input is not a valid json")
+	ErrDocumentDoesNotExist          = errors.New("document doesn't exist")
 )
