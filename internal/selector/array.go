@@ -15,31 +15,31 @@ func (s *Selector) ArrAppend(root any, path string, vals ...any) (any, []int, er
 //
 // The index may equal the array's length (which appends); anything further out returns
 // [ErrIndexOutOfBounds], and then no array is changed. Results are as for [Selector.ArrAppend].
-func (s *Selector) ArrInsert(root any, path string, index int, vals ...any) (any, []int, error) {
+func (s *Selector) ArrInsert(root any, path string, index int64, vals ...any) (any, []int, error) {
 	// Validate every target first so the operation is all-or-nothing.
 	if err := s.GetValues(root, path); err != nil {
 		return root, nil, err
 	}
 	for _, vi := range s.UniqueResultSet() {
 		if a, ok := vi.Value.([]any); ok {
-			if _, ok := resolveInsertIndex(index, len(a)); !ok {
+			if _, ok := resolveInsertIndex(index, int64(len(a))); !ok {
 				return root, nil, ErrIndexOutOfBounds
 			}
 		}
 	}
 	return s.arrayEdit(root, path, vals, func(a []any, vs []any) ([]any, error) {
-		i, ok := resolveInsertIndex(index, len(a))
+		i, ok := resolveInsertIndex(index, int64(len(a)))
 		if !ok {
 			return a, ErrIndexOutOfBounds
 		}
-		out := make([]any, 0, len(a)+len(vs))
+		out := make([]any, 0, int64(len(a)+len(vs)))
 		out = append(out, a[:i]...)
 		out = append(out, vs...)
 		return append(out, a[i:]...), nil
 	})
 }
 
-func resolveInsertIndex(index, n int) (int, bool) {
+func resolveInsertIndex(index, n int64) (int64, bool) {
 	if index < 0 {
 		index += n
 	}

@@ -510,3 +510,53 @@ func (mc *RespCommandManager) cmdJson_ArrAppend(db *store.Database, args [][]byt
 	}
 	return mc.Werr()
 }
+
+func (mc *RespCommandManager) cmdJson_ArrInsert(db *store.Database, args [][]byte) error {
+	key := utils.BStr(args[0])
+	path := utils.BStr(args[1])
+	index, err := utils.ParseInt64(args[2])
+	if err != nil {
+		mc.WriteError(err)
+	}
+	jsonVals := make([]any, 0, len(args)-3)
+	for _, arg := range args[3:] {
+		var parsed any
+		if err := json.Unmarshal(utils.CopyBytes(arg), &parsed); err != nil {
+			return mc.WriteError(utils.ErrNotValidJson)
+		}
+
+		jsonVals = append(jsonVals, parsed)
+	}
+
+	e, ok := lives(db, key)
+	if !ok {
+		return mc.WriteNullString()
+	}
+
+	jsonE, ok := e.AsJson()
+	if !ok {
+		mc.WriteWrongTypeError()
+	}
+
+	doc := jsonE.Document
+	var s selector.Selector
+	doc, lengths, err := s.ArrInsert(doc, path, index, jsonVals...)
+	if err != nil {
+		mc.WriteError(err)
+	}
+
+	// update the document
+	db.Lock()
+	jsonE.Document = doc
+	db.Unlock()
+
+	mc.WriteArrayHeader(len(lengths))
+	for _, v := range lengths {
+		if v == -1 {
+			mc.WriteNullString()
+		} else {
+			mc.WriteInt(v)
+		}
+	}
+	return mc.Werr()
+}
