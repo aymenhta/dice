@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"strings"
 	"time"
 
 	"github.com/aymenhta/dice/internal/dsa"
@@ -76,4 +77,18 @@ func getrangeBounds(len int, start, end int64) (int64, int64, bool) {
 	}
 
 	return s, e, true
+}
+
+// pointerToPath turns a JSON Pointer of object keys into a normalized path.
+func pointerToPath(ptr string) string {
+	var b strings.Builder
+	b.WriteByte('$')
+	for _, tok := range strings.Split(strings.TrimPrefix(ptr, "/"), "/") {
+		tok = strings.NewReplacer("~1", "/", "~0", "~").Replace(tok)
+		tok = strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(tok)
+		b.WriteString("['")
+		b.WriteString(tok)
+		b.WriteString("']")
+	}
+	return b.String()
 }

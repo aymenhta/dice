@@ -293,3 +293,66 @@ func (mc *RespCommandManager) cmdJSON_Type(db *store.Database, args [][]byte) er
 
 	return mc.Werr()
 }
+
+func (mc *RespCommandManager) cmdJSON_Toggle(db *store.Database, args [][]byte) error {
+	key := utils.BStr(args[0])
+	path := dsa.None[string]()
+	if len(args) == 2 {
+		path = dsa.Some(utils.BStr(args[1]))
+	}
+
+	e, ok := lives(db, key)
+	if !ok {
+		return mc.WriteError(errors.New("document doesn't exist"))
+	}
+
+	jsonE, ok := e.AsJson()
+	if !ok {
+		mc.WriteWrongTypeError()
+	}
+
+	pathValue := path.OrElse("$")
+	var read selector.Selector
+	if err := read.GetValues(jsonE.Document, pathValue); err != nil {
+		return mc.WriteError(err)
+	}
+
+	doc := jsonE.Document
+	out := make([]dsa.Option[int], 0)
+	for _, vi := range read.ResultSet() { // vi.Path is a JSON Pointer, e.g. "/a"
+		b, ok := vi.Value.(bool)
+		if !ok {
+			out = append(out, dsa.None[int]())
+			continue // skip 1, null, "foo", [] and {}
+		}
+
+		var write selector.Selector
+		var err error
+		if doc, err = write.SetValues(doc, pointerToPath(vi.Path), !b); err != nil {
+			return mc.WriteError(err)
+		}
+
+		if !b == true {
+			out = append(out, dsa.Some(1))
+		} else {
+			out = append(out, dsa.Some(0))
+		}
+	}
+
+	if doc != nil {
+		db.Lock()
+		jsonE.Document = doc
+		db.Unlock()
+	}
+
+	mc.WriteArrayHeader(len(out))
+	for _, v := range out {
+		if v.IsNone() {
+			mc.WriteNullString()
+		} else {
+			mc.WriteInt(v.OrEmpty())
+		}
+	}
+
+	return mc.Werr()
+}
