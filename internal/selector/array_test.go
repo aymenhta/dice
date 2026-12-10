@@ -110,7 +110,7 @@ func TestArrPop(t *testing.T) {
 
 func TestArrTrim(t *testing.T) {
 	cases := []struct {
-		start, stop int
+		start, stop int64
 		want        string
 		n           int
 	}{

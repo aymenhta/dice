@@ -75,13 +75,13 @@ func (sc *SetCondition) cond_allows(current []byte) bool {
 		return current != nil
 
 	case sc.kind == SET_IFEQ && current != nil:
-		return sc.cmp_value.IsSomeAnd(func(v []byte) bool { return bytes.Compare(current, v) == 0 })
+		return sc.cmp_value.IsSomeAnd(func(v []byte) bool { return bytes.Equal(current, v) })
 		// return bytes.Compare(current, sc.cmp_value.OrEmpty()) == 0
 	case sc.kind == SET_IFEQ && current == nil:
 		return false
 
 	case sc.kind == SET_IFNE && current != nil:
-		return sc.cmp_value.IsSomeAnd(func(v []byte) bool { return bytes.Compare(current, v) != 0 })
+		return sc.cmp_value.IsSomeAnd(func(v []byte) bool { return !bytes.Equal(current, v) })
 		// return bytes.Compare(current, sc.cmp_value.OrEmpty()) != 0
 	case sc.kind == SET_IFNE && current == nil:
 		return true
@@ -516,16 +516,12 @@ func (cm *RespCommandManager) cmdDelEx(db *store.Database, args [][]byte) error 
 		switch option {
 		case "ifeq":
 			condition.kind = SET_IFEQ
-			break
 		case "ifne":
 			condition.kind = SET_IFNE
-			break
 		case "ifdeq":
 			condition.kind = SET_IFDEQ
-			break
 		case "ifdne":
 			condition.kind = SET_IFDNE
-			break
 		default:
 			return cm.WriteError(utils.ErrSyntaxError)
 		}

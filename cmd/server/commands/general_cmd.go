@@ -237,7 +237,7 @@ func (cm *RespCommandManager) cmdTtl(db *store.Database, args [][]byte) error {
 		return cm.WriteInt(-1) // no expiry set
 	}
 
-	remaining := entry.Ttl.OrEmpty().Sub(time.Now()).Seconds()
+	remaining := time.Until(entry.Ttl.OrEmpty()).Seconds()
 	return cm.WriteInt64(int64(remaining))
 }
 
