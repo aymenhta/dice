@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"time"
@@ -558,5 +559,42 @@ func (mc *RespCommandManager) cmdJson_ArrInsert(db *store.Database, args [][]byt
 			mc.WriteInt(v)
 		}
 	}
+	return mc.Werr()
+}
+
+func (mc *RespCommandManager) cmdJson_ObjKeys(db *store.Database, args [][]byte) error {
+	key := utils.BStr(args[0])
+	path := dsa.None[string]()
+	if len(args) == 2 {
+		path = dsa.Some(utils.BStr(args[1]))
+	}
+
+	e, ok := lives(db, key)
+	if !ok {
+		return mc.WriteNullString()
+	}
+
+	jsonE, ok := e.AsJson()
+	if !ok {
+		mc.WriteWrongTypeError()
+	}
+
+	var read selector.Selector
+	if err := read.GetValues(jsonE.Document, path.OrElse("$")); err != nil {
+		return mc.WriteError(err)
+	}
+
+	matches := read.ResultSet()
+	mc.WriteArrayHeader(len(matches))
+	for _, vi := range matches {
+		obj, ok := vi.Value.(map[string]any)
+		if !ok {
+			mc.WriteEmptyArray()
+			continue
+		}
+
+		mc.WriteArrayString(slices.Collect(maps.Keys(obj)))
+	}
+
 	return mc.Werr()
 }
