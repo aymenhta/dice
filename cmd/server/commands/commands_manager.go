@@ -346,11 +346,11 @@ func (mc *RespCommandManager) Dispatch(store *store.Store, args [][]byte) error 
 			return mc.WriteWrongArgsNumError(cmd)
 		}
 		return mc.cmdJson_ArrPop(db, args)
-	case "json.clear":
-		if len(args) < 1 || len(args) > 2 {
+	case "json.arrtrim":
+		if len(args) != 4 {
 			return mc.WriteWrongArgsNumError(cmd)
 		}
-		return mc.cmdJson_Clear(db, args)
+		return mc.cmdJson_ArrTrim(db, args)
 	case "json.objkeys":
 		if len(args) < 1 || len(args) > 2 {
 			return mc.WriteWrongArgsNumError(cmd)
@@ -361,6 +361,11 @@ func (mc *RespCommandManager) Dispatch(store *store.Store, args [][]byte) error 
 			return mc.WriteWrongArgsNumError(cmd)
 		}
 		return mc.cmdJson_ObjLen(db, args)
+	case "json.clear":
+		if len(args) < 1 || len(args) > 2 {
+			return mc.WriteWrongArgsNumError(cmd)
+		}
+		return mc.cmdJson_Clear(db, args)
 
 	// general commands
 	case "ping":

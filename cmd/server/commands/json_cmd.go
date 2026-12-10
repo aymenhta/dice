@@ -656,6 +656,51 @@ func (mc *RespCommandManager) cmdJson_Clear(db *store.Database, args [][]byte) e
 	return mc.WriteInt(n)
 }
 
+func (mc *RespCommandManager) cmdJson_ArrTrim(db *store.Database, args [][]byte) error {
+	key := utils.BStr(args[0])
+	path := utils.BStr(args[1])
+	start, err := utils.ParseInt64(args[2])
+	if err != nil {
+		mc.WriteError(err)
+	}
+	end, err := utils.ParseInt64(args[3])
+	if err != nil {
+		mc.WriteError(err)
+	}
+
+	e, ok := lives(db, key)
+	if !ok {
+		return mc.WriteError(utils.ErrDocumentDoesNotExist)
+	}
+
+	jsonE, ok := e.AsJson()
+	if !ok {
+		mc.WriteWrongTypeError()
+	}
+
+	var s selector.Selector
+	doc, lens, err := s.ArrTrim(jsonE.Document, path, start, end)
+	if err != nil {
+		mc.WriteError(err)
+	}
+
+	// update the document
+	db.Lock()
+	jsonE.Document = doc
+	db.Unlock()
+
+	mc.WriteArrayHeader(len(lens))
+	for _, l := range lens {
+		if l == -1 {
+			mc.WriteNullString()
+		} else {
+			mc.WriteInt(l)
+		}
+	}
+
+	return mc.Werr()
+}
+
 func (mc *RespCommandManager) cmdJson_ObjKeys(db *store.Database, args [][]byte) error {
 	key := utils.BStr(args[0])
 	path := dsa.None[string]()

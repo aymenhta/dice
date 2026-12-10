@@ -94,9 +94,9 @@ func (s *Selector) ArrPop(root any, path string, index int64) (any, []Popped, er
 // A negative start is treated as 0, stop is clamped to the last index, and if start is past the end
 // or greater than stop the array is emptied. A negative stop is not counted from
 // the end; it empties the array.
-func (s *Selector) ArrTrim(root any, path string, start, stop int) (any, []int, error) {
+func (s *Selector) ArrTrim(root any, path string, start, stop int64) (any, []int, error) {
 	return s.arrayEdit(root, path, func(_ string, a []any) ([]any, error) {
-		n := len(a)
+		n := int64(len(a))
 		if n == 0 {
 			return a, nil
 		}
