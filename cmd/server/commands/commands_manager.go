@@ -366,6 +366,11 @@ func (mc *RespCommandManager) Dispatch(store *store.Store, args [][]byte) error 
 			return mc.WriteWrongArgsNumError(cmd)
 		}
 		return mc.cmdJson_Clear(db, args)
+	case "json.mget":
+		if len(args) < 2 {
+			return mc.WriteWrongArgsNumError(cmd)
+		}
+		return mc.cmdJson_MGet(db, args)
 
 	// general commands
 	case "ping":

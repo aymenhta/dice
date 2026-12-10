@@ -774,3 +774,55 @@ func (mc *RespCommandManager) cmdJson_ObjLen(db *store.Database, args [][]byte) 
 
 	return mc.Werr()
 }
+
+func (mc *RespCommandManager) cmdJson_MGet(db *store.Database, args [][]byte) error {
+	keys := make([]string, 0, len(args)-1)
+	for i := 0; i < len(args)-1; i++ {
+		keys = append(keys, utils.BStr(args[i]))
+	}
+	path := utils.BStr(args[len(args)-1])
+
+	out := make([]dsa.Option[[]byte], 0, len(keys))
+	for _, k := range keys {
+		e, ok := lives(db, k)
+		if !ok {
+			out = append(out, dsa.None[[]byte]())
+			continue
+		}
+
+		jsonE, ok := e.AsJson()
+		if !ok {
+			out = append(out, dsa.None[[]byte]())
+			continue
+		}
+
+		var s selector.Selector
+		if err := s.GetValues(jsonE.Document, path); err != nil {
+			out = append(out, dsa.None[[]byte]())
+			continue
+		}
+
+		result := make([]any, 0, len(s.ResultSet()))
+		for _, vi := range s.ResultSet() {
+			result = append(result, vi.Value)
+		}
+
+		b, err := json.Marshal(result)
+		if err != nil {
+			out = append(out, dsa.None[[]byte]())
+			continue
+		}
+
+		out = append(out, dsa.Some(b))
+	}
+
+	mc.WriteArrayHeader(len(out))
+	for _, o := range out {
+		if o.IsNone() {
+			mc.WriteNullString()
+		} else {
+			mc.WriteBytes2(o.OrEmpty())
+		}
+	}
+	return mc.Werr()
+}
