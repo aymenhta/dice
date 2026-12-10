@@ -562,6 +562,100 @@ func (mc *RespCommandManager) cmdJson_ArrInsert(db *store.Database, args [][]byt
 	return mc.Werr()
 }
 
+func (mc *RespCommandManager) cmdJson_ArrPop(db *store.Database, args [][]byte) error {
+	key := utils.BStr(args[0])
+	path := dsa.None[string]()
+	index := dsa.None[int64]()
+
+	if len(args) >= 2 {
+		path = dsa.Some(utils.BStr(args[1]))
+	}
+
+	if len(args) == 3 {
+		n, err := utils.ParseInt64(args[2])
+		if err != nil {
+			mc.WriteError(err)
+		}
+		index = dsa.Some(n)
+	}
+
+	e, ok := lives(db, key)
+	if !ok {
+		return mc.WriteError(utils.ErrDocumentDoesNotExist)
+	}
+
+	jsonE, ok := e.AsJson()
+	if !ok {
+		mc.WriteWrongTypeError()
+	}
+
+	var s selector.Selector
+	doc, popped, err := s.ArrPop(jsonE.Document, path.OrElse("$"), index.OrElse(-1))
+	if err != nil {
+		mc.WriteError(err)
+	}
+
+	// update the document
+	db.Lock()
+	jsonE.Document = doc
+	db.Unlock()
+
+	out := make([]dsa.Option[[]byte], 0, len(popped))
+	for _, v := range popped {
+		if !v.OK {
+			out = append(out, dsa.None[[]byte]())
+		} else {
+			b, err := json.Marshal(v.Value)
+			if err != nil {
+				return mc.WriteError(err)
+			}
+			out = append(out, dsa.Some(b))
+		}
+	}
+
+	mc.WriteArrayHeader(len(out))
+	for _, v := range out {
+		if v.IsNone() {
+			mc.WriteNullString()
+		} else {
+			mc.WriteBytes2(v.OrEmpty())
+		}
+	}
+	return mc.Werr()
+}
+
+// unlike redis, scalar values are left untouched
+func (mc *RespCommandManager) cmdJson_Clear(db *store.Database, args [][]byte) error {
+	key := utils.BStr(args[0])
+	path := dsa.None[string]()
+	if len(args) == 2 {
+		path = dsa.Some(utils.BStr(args[1]))
+	}
+
+	e, ok := lives(db, key)
+	if !ok {
+		return mc.WriteError(utils.ErrDocumentDoesNotExist)
+	}
+
+	jsonE, ok := e.AsJson()
+	if !ok {
+		mc.WriteWrongTypeError()
+	}
+
+	var s selector.Selector
+	doc, n, err := s.ArrClear(jsonE.Document, path.OrElse("$"))
+	if err != nil {
+		mc.WriteError(err)
+	}
+
+	// update the document
+	db.Lock()
+	jsonE.Document = doc
+	db.Unlock()
+
+	return mc.WriteInt(n)
+}
+
 func (mc *RespCommandManager) cmdJson_ObjKeys(db *store.Database, args [][]byte) error {
 	key := utils.BStr(args[0])
 	path := dsa.None[string]()

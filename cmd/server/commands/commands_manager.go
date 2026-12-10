@@ -341,6 +341,16 @@ func (mc *RespCommandManager) Dispatch(store *store.Store, args [][]byte) error 
 			return mc.WriteWrongArgsNumError(cmd)
 		}
 		return mc.cmdJson_ArrInsert(db, args)
+	case "json.arrpop":
+		if len(args) < 1 || len(args) > 3 {
+			return mc.WriteWrongArgsNumError(cmd)
+		}
+		return mc.cmdJson_ArrPop(db, args)
+	case "json.clear":
+		if len(args) < 1 || len(args) > 2 {
+			return mc.WriteWrongArgsNumError(cmd)
+		}
+		return mc.cmdJson_Clear(db, args)
 	case "json.objkeys":
 		if len(args) < 1 || len(args) > 2 {
 			return mc.WriteWrongArgsNumError(cmd)

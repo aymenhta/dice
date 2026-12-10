@@ -75,3 +75,122 @@ func TestArrInsertAllOrNothing(t *testing.T) {
 		t.Fatalf("%s %v", js(out), err)
 	}
 }
+
+func TestArrPop(t *testing.T) {
+	var s Selector
+	out, got, err := s.ArrPop(doc(t, `[[], ["a"], ["a", "b"]]`), "$[*]", -1)
+	want := []Popped{{}, {"a", true}, {"b", true}}
+	if err != nil || js(out) != `[[],[],["a"]]` || !reflect.DeepEqual(got, want) {
+		t.Fatalf("%s %v %v", js(out), got, err)
+	}
+	// Index rounding: past the end -> last, far negative -> first.
+	out, got, _ = s.ArrPop(doc(t, `[1,2,3]`), "$", 100)
+	if js(out) != `[1,2]` || got[0].Value != 3.0 {
+		t.Fatalf("%s %v", js(out), got)
+	}
+	out, got, _ = s.ArrPop(doc(t, `[1,2,3]`), "$", -100)
+	if js(out) != `[2,3]` || got[0].Value != 1.0 {
+		t.Fatalf("%s %v", js(out), got)
+	}
+	out, got, _ = s.ArrPop(doc(t, `[1,2,3]`), "$", 1)
+	if js(out) != `[1,3]` || got[0].Value != 2.0 {
+		t.Fatalf("%s %v", js(out), got)
+	}
+	// A popped null is distinguishable from nothing popped.
+	_, got, _ = s.ArrPop(doc(t, `[null]`), "$", -1)
+	if !got[0].OK || got[0].Value != nil {
+		t.Fatalf("%v", got)
+	}
+	// Non-arrays are skipped.
+	out, got, err = s.ArrPop(doc(t, `{"a":[1],"b":2}`), "$.*", -1)
+	if err != nil || js(out) != `{"a":[],"b":2}` || !reflect.DeepEqual(got, []Popped{{1.0, true}, {}}) {
+		t.Fatalf("%s %v %v", js(out), got, err)
+	}
+}
+
+func TestArrTrim(t *testing.T) {
+	cases := []struct {
+		start, stop int
+		want        string
+		n           int
+	}{
+		{1, 3, `[1,2,3]`, 3},
+		{0, 100, `[0,1,2,3,4]`, 5}, // stop clamped
+		{-5, 1, `[0,1]`, 2},        // negative start is 0
+		{3, 1, `[]`, 0},            // start > stop
+		{5, 9, `[]`, 0},            // start past the end
+		{2, 2, `[2]`, 1},
+		{0, -1, `[]`, 0}, // negative stop is not from-the-end
+	}
+	for _, c := range cases {
+		var s Selector
+		out, lens, err := s.ArrTrim(doc(t, `[0,1,2,3,4]`), "$", c.start, c.stop)
+		if err != nil || js(out) != c.want || !reflect.DeepEqual(lens, []int{c.n}) {
+			t.Errorf("trim(%d,%d): %s %v %v, want %s", c.start, c.stop, js(out), lens, err, c.want)
+		}
+	}
+	var s Selector
+	out, lens, err := s.ArrTrim(doc(t, `{"a":[1,2,3],"b":[],"c":5}`), "$.*", 0, 1)
+	if err != nil || js(out) != `{"a":[1,2],"b":[],"c":5}` || !reflect.DeepEqual(lens, []int{2, 0, -1}) {
+		t.Fatalf("%s %v %v", js(out), lens, err)
+	}
+}
+
+func TestArrClear(t *testing.T) {
+	var s Selector
+	out, n, err := s.ArrClear(doc(t, `[[], ["a"], ["a", "b"], 7]`), "$[*]")
+	if err != nil || n != 2 || js(out) != `[[],[],[],7]` {
+		t.Fatalf("%s %d %v", js(out), n, err)
+	}
+	// Nested selected arrays: both counted, nothing left behind.
+	out, n, err = s.ArrClear(doc(t, `{"a":[[1],[2]]}`), "$..[?(@[0])]")
+	if err != nil || n < 1 || js(out) != `{"a":[]}` && js(out) != `{"a":[[],[]]}` {
+		t.Fatalf("%s %d %v", js(out), n, err)
+	}
+	// Root array.
+	out, n, err = s.ArrClear(doc(t, `[1,2]`), "$")
+	if err != nil || n != 1 || js(out) != `[]` {
+		t.Fatalf("%s %d %v", js(out), n, err)
+	}
+	// Match nothing / syntax error.
+	if _, n, err = s.ArrClear(doc(t, `{}`), "$.zz"); err != nil || n != 0 {
+		t.Fatalf("%d %v", n, err)
+	}
+	if _, _, err = s.ArrClear(doc(t, `{}`), "nope"); !errors.Is(err, ErrInvalidPath) {
+		t.Fatalf("%v", err)
+	}
+}
+
+// Clamping for a short array must not leak into the arrays handled after it.
+func TestArrTrimDoesNotLeakClamping(t *testing.T) {
+	for i := 0; i < 20; i++ { // order of processing must not matter
+		var s Selector
+		out, lens, err := s.ArrTrim(doc(t, `{"a":[1],"b":[1,2,3,4],"c":[1,2]}`), "$.*", -3, 3)
+		if err != nil || js(out) != `{"a":[1],"b":[1,2,3,4],"c":[1,2]}` || !reflect.DeepEqual(lens, []int{1, 4, 2}) {
+			t.Fatalf("%s %v %v", js(out), lens, err)
+		}
+	}
+}
+
+func TestArrClearObjects(t *testing.T) {
+	var s Selector
+	out, n, err := s.ArrClear(doc(t, `{"a":{"x":1},"b":{},"c":[1],"d":5,"e":true,"f":"s"}`), "$.*")
+	if err != nil || n != 2 || js(out) != `{"a":{},"b":{},"c":[],"d":5,"e":true,"f":"s"}` {
+		t.Fatalf("%s %d %v", js(out), n, err)
+	}
+	// The root object is cleared in place.
+	out, n, err = s.ArrClear(doc(t, `{"a":1}`), "$")
+	if err != nil || n != 1 || js(out) != `{}` {
+		t.Fatalf("%s %d %v", js(out), n, err)
+	}
+	// Nested containers: deepest first, both counted.
+	out, n, err = s.ArrClear(doc(t, `{"a":{"b":{"c":1}}}`), "$..*")
+	if err != nil || n != 2 || js(out) != `{"a":{}}` {
+		t.Fatalf("%s %d %v", js(out), n, err)
+	}
+	// Objects inside arrays.
+	out, n, err = s.ArrClear(doc(t, `[{"k":1},{},[2]]`), "$[*]")
+	if err != nil || n != 2 || js(out) != `[{},{},[]]` {
+		t.Fatalf("%s %d %v", js(out), n, err)
+	}
+}
