@@ -21,6 +21,7 @@ bash ./build_run.sh
 
 بعدها قم بتنفيذ الأوامر التالية:
 
+<div dir="ltr">
 
 ```shell
 redis-cli -p 8888 SET action TEST
@@ -31,7 +32,10 @@ redis-cli -p 8888 LPUSH evens 2 4 6 8
 redis-cli -p 8888 LRANGE evens 0 -1
 redis-cli -p 8888 SADD fruits banana apple peach
 redis-cli -p 8888 SMEMBERS fruits
+redis-cli -p 8888 JSON.SET doc $ '{"a":{"a":1, "b":2, "c":3}}'
+redis-cli -p 8888 JSON.GET doc
 ```
+</div>
 
 كما يمكن استخدام أي عميل Redis متاح لأي لغة برمجة.
 
@@ -69,26 +73,111 @@ r.close()
 
 </div>
 
+<div dir="rtl">
 
 ## قائمة الأوامر المدعومة
 
 - **الأوامر العامة**:
-    - HELLO, PING, ECHO, EXISTS, DEL, EXPIRE, TTL, TYPE, DBSIZE, FLUSHDB, FLUSHALL, SELECT, QUIT. 
+    - HELLO
+    - PING
+    - ECHO
+    - EXISTS
+    - DEL
+    - EXPIRE
+    - TTL
+    - TYPE
+    - DBSIZE
+    - FLUSHDB
+    - FLUSHALL
+    - SELECT
+    - QUIT. 
 - **السلاسل النصية**: 
-    - SET, GET, INCR, DECR, INCRBY, DECRBY, MGET, MSET, GETDEL, DELEX, GETEX, STRLEN, APPEND, DIGEST, GETRANGE, SETRANGE, MSETEX, MSETNX, SETNX.
+    - SET
+    - GET
+    - INCR
+    - DECR
+    - INCRBY
+    - DECRBY
+    - MGET
+    - MSET
+    - GETDEL
+    - DELEX
+    - GETEX
+    - STRLEN
+    - APPEND
+    - DIGEST
+    - GETRANGE
+    - SETRANGE
+    - MSETEX
+    - MSETNX
+    - SETNX.
 - **جداول التجزئة**:
-    - HSET, HGET, HGETALL, HDEL, HEXISTS, HLEN, HMGET, HKEYS, HVALS, HINCRBY, HEXPIRE.
+    - HSET
+    - HGET
+    - HGETALL
+    - HDEL
+    - HEXISTS
+    - HLEN
+    - HMGET
+    - HKEYS
+    - HVALS
+    - HINCRBY
+    - HEXPIRE.
 - **القوائم**:
-    - LPUSH, RPUSH, LPUSHX, RPUSHX, LPOP, RPOP, LRANGE, LLEN, LINDEX , LREM, LSET, LMOVE, LTRIM.
+    - LPUSH
+    - RPUSH
+    - LPUSHX
+    - RPUSHX
+    - LPOP
+    - RPOP
+    - LRANGE
+    - LLEN
+    - LINDEX 
+    - LREM
+    - LSET
+    - LMOVE
+    - LTRIM.
 - **المجموعات**:
-    - SADD, SREM, SISMEMBER, SMEMBERS, SCARD, SINTER, SUNION, SDIFF, SINTERSTORE, SUNIONSTORE, SDIFFSTORE, SINTERCARD, SRANDMEMBER, SPOP, SMOVE, SMISMEMBER.
+    - SADD
+    - SREM
+    - SISMEMBER
+    - SMEMBERS
+    - SCARD
+    - SINTER
+    - SUNION
+    - SDIFF
+    - SINTERSTORE
+    - SUNIONSTORE
+    - SDIFFSTORE
+    - SINTERCARD
+    - SRANDMEMBER
+    - SPOP
+    - SMOVE
+    - SMISMEMBER.
+- **JSON**:
+    - JSON.SET
+    - JSON.GET
+    - JSON.DEL
+    - JSON.TOGGLE
+    - JSON.TYPE
+    - JSON.CLEAR
+    - JSON.MGET
+    - JSON.STRLEN
+    - JSON.STRAPPEND
+    - JSON.OBJLEN
+    - JSON.OBJKEYS
+    - JSON.ARRLEN
+    - JSON.ARRAPPEND
+    - JSON.ARRINSERT
+    - JSON.ARRPOP
+    - JSON.ARRTRIM
 
 ## القيود الحالية
 
 - لا يوجد حفظ دائم للبيانات على القرص (persistence).
 - لا يوجد دعم للنسخ المتماثل (replication) ولا Pub/Sub ولا المعاملات (MULTI/EXEC) ولا المصادقة ولا TLS.
 - انتهاء صلاحية المفاتيح يتم عند الوصول إليها (lazy expiration) فقط، دون مهمة خلفية تنظّف المفاتيح المنتهية.
+</div>
 
-- نحن حاليا ندعم العمليات على أنواع البيانات التالية فقط: **السلاسل النصية، وجداول التجزئة، والقوائم, والموجموعات.** سندعم تدريجيا بقية أنواع البيانات في Redis مع كل اصدار جديد. 
 </div>
 
