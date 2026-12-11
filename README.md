@@ -78,99 +78,17 @@ r.close()
 ## قائمة الأوامر المدعومة
 
 - **الأوامر العامة**:
-    - HELLO
-    - PING
-    - ECHO
-    - EXISTS
-    - DEL
-    - EXPIRE
-    - TTL
-    - TYPE
-    - DBSIZE
-    - FLUSHDB
-    - FLUSHALL
-    - SELECT
-    - QUIT. 
+    - HELLO, PING, ECHO, EXISTS, DEL, EXPIRE, TTL, TYPE, DBSIZE, FLUSHDB, FLUSHALL, SELECT, QUIT. 
 - **السلاسل النصية**: 
-    - SET
-    - GET
-    - INCR
-    - DECR
-    - INCRBY
-    - DECRBY
-    - MGET
-    - MSET
-    - GETDEL
-    - DELEX
-    - GETEX
-    - STRLEN
-    - APPEND
-    - DIGEST
-    - GETRANGE
-    - SETRANGE
-    - MSETEX
-    - MSETNX
-    - SETNX.
+    - SET, GET, INCR, DECR, INCRBY, DECRBY, MGET, MSET, GETDEL, DELEX, GETEX, STRLEN, APPEND, DIGEST, GETRANGE, SETRANGE, MSETEX, MSETNX, SETNX.
 - **جداول التجزئة**:
-    - HSET
-    - HGET
-    - HGETALL
-    - HDEL
-    - HEXISTS
-    - HLEN
-    - HMGET
-    - HKEYS
-    - HVALS
-    - HINCRBY
-    - HEXPIRE.
+    - HSET, HGET, HGETALL, HDEL, HEXISTS, HLEN, HMGET, HKEYS, HVALS, HINCRBY, HEXPIRE.
 - **القوائم**:
-    - LPUSH
-    - RPUSH
-    - LPUSHX
-    - RPUSHX
-    - LPOP
-    - RPOP
-    - LRANGE
-    - LLEN
-    - LINDEX 
-    - LREM
-    - LSET
-    - LMOVE
-    - LTRIM.
+    - LPUSH, RPUSH, LPUSHX, RPUSHX, LPOP, RPOP, LRANGE, LLEN, LINDEX , LREM, LSET, LMOVE, LTRIM.
 - **المجموعات**:
-    - SADD
-    - SREM
-    - SISMEMBER
-    - SMEMBERS
-    - SCARD
-    - SINTER
-    - SUNION
-    - SDIFF
-    - SINTERSTORE
-    - SUNIONSTORE
-    - SDIFFSTORE
-    - SINTERCARD
-    - SRANDMEMBER
-    - SPOP
-    - SMOVE
-    - SMISMEMBER.
-- **JSON**:
-    - JSON.SET
-    - JSON.GET
-    - JSON.DEL
-    - JSON.TOGGLE
-    - JSON.TYPE
-    - JSON.CLEAR
-    - JSON.MGET
-    - JSON.STRLEN
-    - JSON.STRAPPEND
-    - JSON.OBJLEN
-    - JSON.OBJKEYS
-    - JSON.ARRLEN
-    - JSON.ARRAPPEND
-    - JSON.ARRINSERT
-    - JSON.ARRPOP
-    - JSON.ARRTRIM
+    - SADD, SREM, SISMEMBER, SMEMBERS, SCARD, SINTER, SUNION, SDIFF, SINTERSTORE, SUNIONSTORE, SDIFFSTORE, SINTERCARD, SRANDMEMBER, SPOP, SMOVE, SMISMEMBER.
+- **صيغة JSON**:
+    - JSON.SET, JSON.GET, JSON.DEL, JSON.TOGGLE, JSON.TYPE, JSON.CLEAR, JSON.MGET, JSON.STRLEN, JSON.STRAPPEND, JSON.OBJLEN, JSON.OBJKEYS, JSON.ARRLEN, JSON.ARRAPPEND, JSON.ARRINSERT, JSON.ARRPOP, JSON.ARRTRIM.
 
 ## القيود الحالية
 
